@@ -160,6 +160,9 @@ Which designs are read:
   construction lines through the centre).
 - Loft through sketch profiles (`solid.loft`), each section's profiles found again by area and centroid; rails,
   centre lines, face or point sections and end conditions other than free are reported as not translated.
+- Sweep along a sketch path or along body edges (`solid.sweep`), with orientation and twist; taper, profile scaling
+  and guide rails are reported as not translated. Path tokens read with the timeline rolled back can differ from the
+  sketch's own; a sketch whose drawn (non-construction) curves are exactly as many as the path then gives the path.
 - A design imported whole (no history) counts as matching when its import matches Fusion's bodies.
 - A translated step that changed no solid body in Fusion (a join beside the body, a feature Fusion could not compute)
   is left out when the rebuild without it pairs with Fusion's bodies; built anyway, every later step compared

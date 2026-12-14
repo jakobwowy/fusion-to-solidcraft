@@ -884,6 +884,58 @@ def case_loft_frustum():
     return doc, H / 3 * (A * A + B * B + A * B), 3
 
 
+def case_sweep_along_line():
+    """A circle swept along a sketch line named by its Fusion token: a cylinder."""
+    R, L = 2.0, 50.0
+    prof = {
+        "name": "Sketch1",
+        "plane": {"name": "XZ", "kind": "ConstructionPlane"},
+        "curves": [{"type": "circle", "construction": False, "center": [0.0, 0.0], "radius_mm": R}],
+        "constraints": [],
+        "dimensions": [],
+        "profile_count": 1,
+    }
+    path = {
+        "name": "Sketch2",
+        "plane": {"name": "XY", "kind": "ConstructionPlane"},
+        "curves": [
+            {"type": "line", "construction": False, "start": [0.0, 0.0], "end": [0.0, L], "token": "pathline"}
+        ],
+        "constraints": [],
+        "dimensions": [],
+        "profile_count": 0,
+    }
+    doc = design(
+        "SweepAlongLine",
+        [],
+        [
+            {"index": 0, "name": "Sketch1", "entity": "Sketch", "suppressed": False, "sketch": prof},
+            {"index": 1, "name": "Sketch2", "entity": "Sketch", "suppressed": False, "sketch": path},
+            {
+                "index": 2,
+                "name": "Sweep1",
+                "entity": "SweepFeature",
+                "suppressed": False,
+                "operation": "3",
+                "profiles": [{"sketch": "Sketch1", "point": [0.0, 0.0], "area_mm2": math.pi * R * R}],
+                "x": {
+                    "props": {"orientation": 1, "profileScaling": 0, "taperAngle": {"expression": "0.0 deg"}},
+                    "inputs": {
+                        "path": {
+                            "_": "list",
+                            "count": 1,
+                            "items": [
+                                {"entity": {"_": "sketch_entity", "sketch": "Sketch2", "token": "pathline"}}
+                            ],
+                        }
+                    },
+                },
+            },
+        ],
+    )
+    return doc, math.pi * R * R * L, 3
+
+
 CASES = [
     case_rounded_plate,
     case_chamfered_block,
@@ -903,6 +955,7 @@ CASES = [
     case_empty_base_feature,
     case_through_all_cut,
     case_loft_frustum,
+    case_sweep_along_line,
 ]
 
 

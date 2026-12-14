@@ -19,6 +19,7 @@ from f2s.translate.primitives import emit_box, emit_cylinder, emit_sphere
 from f2s.translate.revolve import emit_revolve
 from f2s.translate.sketch import emit_sketch
 from f2s.translate.structure import emit_carried, emit_occurrence, emit_state_step, emit_untyped
+from f2s.translate.sweep import emit_sweep
 
 HANDLERS = {
     "Sketch": emit_sketch,
@@ -29,6 +30,7 @@ HANDLERS = {
     "DraftFeature": emit_draft,
     "RevolveFeature": emit_revolve,
     "LoftFeature": emit_loft,
+    "SweepFeature": emit_sweep,
     "OffsetFacesFeature": emit_offset_faces,
     "BoxFeature": emit_box,
     "CylinderFeature": emit_cylinder,

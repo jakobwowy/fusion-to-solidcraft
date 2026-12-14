@@ -111,6 +111,7 @@ def emit_sketch(step, out, ctx):
     seq = {"line": 0, "circle": 0, "arc": 0}
     prefix = {"line": "l", "circle": "c", "arc": "a"}
     ids = {}  # Fusion entity token -> SolidCraft curve id
+    drawn = []  # ids of the curves that are not construction geometry, in order
 
     curves = [_ellipse_axis_from_lines(c, curves) for c in curves]
     for c in curves:
@@ -196,6 +197,8 @@ def emit_sketch(step, out, ctx):
                 tok = c.get("token")
                 if tok:
                     ids[tok] = f"{prefix[kind]}{seq[kind]}"
+                if not cons:
+                    drawn.append(f"{prefix[kind]}{seq[kind]}")
         except Exception as e:
             unsupported[kind] = unsupported.get(kind, 0) + 1
             del e
@@ -211,6 +214,8 @@ def emit_sketch(step, out, ctx):
     ctx.setdefault("fusion_frames", {})[sk.get("name")] = plane_frame(sk)
     ctx.setdefault("curve_bounds", {})[sk.get("name")] = curve_bounds(curves)
     ctx.setdefault("sketch_cmds", {})[sk.get("name")] = list(out[first_cmd:])
+    ctx.setdefault("curve_ids", {})[sk.get("name")] = dict(ids)
+    ctx.setdefault("drawn_curves", {})[sk.get("name")] = list(drawn)
     ctx.setdefault("frames", {})[sk.get("name")] = spec if isinstance(spec, dict) else PLANE_FRAMES.get(spec)
 
     extra = {}

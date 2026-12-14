@@ -72,6 +72,16 @@ def emit_state_step(step, out, ctx):
     the file also holds everything built before it, and inserting it would double those bodies.
     """
     st = step.get("state_step") or {}
+    if (
+        step.get("entity") == "BaseFeature"
+        and st.get("bodies") == []
+        and not st.get("bodies_shown")
+        and step.get("bodies_after") in (None, [])
+        and not ctx.get("fusion_bodies")
+    ):
+        # An empty base feature at the start (Fusion makes one for direct edits that were
+        # never used): its file holds no solid, and SolidCraft refuses to import it.
+        return {"carried": True, "empty_base_feature": True}
     if not st.get("file"):
         raise Skip(
             "no exported state for this imported body ({})".format(

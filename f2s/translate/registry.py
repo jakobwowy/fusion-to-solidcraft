@@ -13,6 +13,7 @@ from f2s.translate.bodies import (
 from f2s.translate.edges import emit_chamfer, emit_draft, emit_fillet, emit_offset_faces, emit_shell
 from f2s.translate.extrude import emit_extrude
 from f2s.translate.holes import emit_hole
+from f2s.translate.loft import emit_loft
 from f2s.translate.patterns import emit_circ_pattern, emit_rect_pattern
 from f2s.translate.primitives import emit_box, emit_cylinder, emit_sphere
 from f2s.translate.revolve import emit_revolve
@@ -27,6 +28,7 @@ HANDLERS = {
     "ShellFeature": emit_shell,
     "DraftFeature": emit_draft,
     "RevolveFeature": emit_revolve,
+    "LoftFeature": emit_loft,
     "OffsetFacesFeature": emit_offset_faces,
     "BoxFeature": emit_box,
     "CylinderFeature": emit_cylinder,

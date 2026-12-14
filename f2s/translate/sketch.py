@@ -34,6 +34,36 @@ def sketch_name(fusion_name, ctx):
     return name
 
 
+def _ellipse_axis_from_lines(c, curves):
+    """An ellipse whose orientation Fusion did not report, oriented by its axis lines.
+
+    Fusion draws an ellipse with its two axes as construction lines through the centre. The
+    one as long as the major diameter gives the direction of the major axis. Any other curve,
+    or an ellipse without such a line, comes back unchanged.
+    """
+    if c.get("type") != "ellipse" or not c.get("orientation_unrecorded"):
+        return c
+    ctr, a = c.get("center"), c.get("major_radius_mm")
+    if not ctr or not a or not c.get("minor_radius_mm"):
+        return c
+    hits = []
+    for ln in curves:
+        if ln.get("type") != "line" or not ln.get("construction") or not ln.get("start") or not ln.get("end"):
+            continue
+        (x0, y0), (x1, y1) = ln["start"][:2], ln["end"][:2]
+        mid = ((x0 + x1) / 2.0, (y0 + y1) / 2.0)
+        length = math.hypot(x1 - x0, y1 - y0)
+        tol = 1e-6 * max(1.0, a)
+        if abs(mid[0] - ctr[0]) < tol and abs(mid[1] - ctr[1]) < tol and abs(length - 2 * a) < tol:
+            hits.append(((x1 - x0) / length, (y1 - y0) / length))
+    if len(hits) != 1:
+        return c
+    ux, uy = hits[0]
+    fixed = {k: v for k, v in c.items() if k != "orientation_unrecorded"}
+    fixed["major_end"] = [round(ctr[0] + a * ux, 9), round(ctr[1] + a * uy, 9)]
+    return fixed
+
+
 def emit_sketch(step, out, ctx):
     sk = step.get("sketch") or {}
     plane = (sk.get("plane") or {}).get("name")
@@ -82,6 +112,7 @@ def emit_sketch(step, out, ctx):
     prefix = {"line": "l", "circle": "c", "arc": "a"}
     ids = {}  # Fusion entity token -> SolidCraft curve id
 
+    curves = [_ellipse_axis_from_lines(c, curves) for c in curves]
     for c in curves:
         kind = c.get("type")
         cons = bool(c.get("construction"))

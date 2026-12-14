@@ -745,6 +745,145 @@ def case_half_revolve():
     return doc, math.pi * (R1 * R1 - R0 * R0) * L / 2, 2
 
 
+def case_empty_base_feature():
+    """An empty base feature at the start of the timeline holds no body and is passed over.
+
+    Its STEP file has no solid; importing it failed the whole design at its first step.
+    """
+    S = 10.0
+    doc = design(
+        "EmptyBaseFeature",
+        [],
+        [
+            {
+                "index": 0,
+                "name": "Basiselement1",
+                "entity": "BaseFeature",
+                "suppressed": False,
+                "state_step": {"scope": "all", "bodies": [], "bodies_shown": 0, "file": "missing.base0.step"},
+                "bodies_after": [],
+            },
+            {
+                "index": 1,
+                "name": "Sketch1",
+                "entity": "Sketch",
+                "suppressed": False,
+                "sketch": sketch_rect(S, S),
+            },
+            {
+                "index": 2,
+                "name": "Extrude1",
+                "entity": "ExtrudeFeature",
+                "suppressed": False,
+                "distance": {"expression": "5 mm", "value_mm": 5.0},
+                "operation": "3",
+                "profiles": [{"sketch": "Sketch1", "point": [S / 2, S / 2], "area_mm2": S * S}],
+            },
+        ],
+    )
+    return doc, S * S * 5.0, 3
+
+
+def case_through_all_cut():
+    """A through-all cut against the sketch normal: the hole goes through the whole block."""
+    S, T, H = 40.0, 10.0, 10.0
+    hole = sketch_rect(H, H, name="Sketch2", x0=(S - H) / 2, y0=(S - H) / 2)
+    hole["transform"] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+    hole["plane"] = {"name": "Top", "kind": "ConstructionPlane"}
+    doc = design(
+        "ThroughAllCut",
+        [],
+        [
+            {
+                "index": 0,
+                "name": "Sketch1",
+                "entity": "Sketch",
+                "suppressed": False,
+                "sketch": sketch_rect(S, S),
+            },
+            {
+                "index": 1,
+                "name": "Extrude1",
+                "entity": "ExtrudeFeature",
+                "suppressed": False,
+                "distance": {"expression": "10 mm", "value_mm": T},
+                "operation": "3",
+                "profiles": [{"sketch": "Sketch1", "point": [S / 2, S / 2], "area_mm2": S * S}],
+            },
+            {"index": 2, "name": "Sketch2", "entity": "Sketch", "suppressed": False, "sketch": hole},
+            {
+                "index": 3,
+                "name": "Extrude2",
+                "entity": "ExtrudeFeature",
+                "suppressed": False,
+                "operation": "1",
+                "extent_definition": "ThroughAllExtentDefinition",
+                "profiles": [{"sketch": "Sketch2", "point": [S / 2, S / 2], "area_mm2": H * H}],
+                "x": {
+                    "props": {
+                        "extentOne": {"type": "ThroughAllExtentDefinition", "isPositiveDirection": False}
+                    }
+                },
+            },
+        ],
+    )
+    return doc, (S * S - H * H) * T, 4
+
+
+def case_loft_frustum():
+    """A loft between two sketch profiles: a square of 20 mm and one of 10 mm, 10 mm above it."""
+    A, B, H = 20.0, 10.0, 10.0
+    top = sketch_rect(B, B, name="Sketch2", x0=(A - B) / 2, y0=(A - B) / 2)
+    top["plane"] = {"name": "Ebene1", "kind": "ConstructionPlane"}
+    top["transform"] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, H / 10.0, 0.0, 0.0, 0.0, 1.0]
+
+    def sec(i, sketch, area, c):
+        return {
+            "_": "object",
+            "type": "LoftSection",
+            "index": i,
+            "endCondition": {"_": "object", "type": "LoftFreeEndCondition"},
+            "entity": {"_": "profile", "sketch": sketch, "area_mm2": area, "centroid_raw": c},
+        }
+
+    doc = design(
+        "LoftFrustum",
+        [],
+        [
+            {
+                "index": 0,
+                "name": "Sketch1",
+                "entity": "Sketch",
+                "suppressed": False,
+                "sketch": sketch_rect(A, A),
+            },
+            {"index": 1, "name": "Sketch2", "entity": "Sketch", "suppressed": False, "sketch": top},
+            {
+                "index": 2,
+                "name": "Loft1",
+                "entity": "LoftFeature",
+                "suppressed": False,
+                "operation": "3",
+                "x": {
+                    "props": {
+                        "loftSections": {
+                            "_": "list",
+                            "count": 2,
+                            "items": [
+                                sec(0, "Sketch1", A * A, [A / 2, A / 2, 0.0]),
+                                sec(1, "Sketch2", B * B, [A / 2, A / 2, 0.0]),
+                            ],
+                        },
+                        "centerLineOrRails": {"_": "list", "count": 0, "items": []},
+                        "isClosed": False,
+                    }
+                },
+            },
+        ],
+    )
+    return doc, H / 3 * (A * A + B * B + A * B), 3
+
+
 CASES = [
     case_rounded_plate,
     case_chamfered_block,
@@ -761,6 +900,9 @@ CASES = [
     case_offset_start,
     case_unitless_parameter,
     case_half_revolve,
+    case_empty_base_feature,
+    case_through_all_cut,
+    case_loft_frustum,
 ]
 
 

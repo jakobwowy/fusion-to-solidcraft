@@ -31,14 +31,20 @@ def emit_extrude(step, out, ctx):
 def _emit_extrude_one(step, out, ctx):
     d = expr(step.get("distance"))
     to = step.get("to_point")
-    if not d and not to:
+    through = step.get("extent_definition") == "ThroughAllExtentDefinition" and not d and not to
+    if not d and not to and not through:
         raise Skip(
             "no distance expression and no target ({})".format(
                 step.get("extent_definition") or "unknown extent"
             )
         )
 
-    if d:
+    if through:
+        params = {"through_all": True}
+        side = _through_side(step, ctx)
+        if side:
+            params["direction"] = side
+    elif d:
         params = {"distance": d}
     else:
         # "To object": the extrude runs until it meets something. Saying where that something is
@@ -81,6 +87,8 @@ def _emit_extrude_one(step, out, ctx):
     if t and not str(t).startswith("0"):
         params["taper"] = t
     if str(step.get("extent_type")) == "2" or step.get("is_symmetric") in (True, "True"):
+        if through:
+            raise Skip("symmetric through-all extrude not translated")
         params["direction"] = "symmetric"
     d2 = expr(step.get("distance_two"))
     if d2:
@@ -188,3 +196,38 @@ def _targets(step, ctx):
             return None
         out.append(names[n])
     return out if len(set(out)) == len(out) else None
+
+
+def _through_side(step, ctx):
+    """ "negative" when the through-all extrude runs against the sketch normal, else None.
+
+    The bodies Fusion's feature worked on show the side: when all of them lie on one side of
+    the sketch plane, that is it. Fusion's own `isPositiveDirection` did not say the same in
+    the one design seen (a cut into a wall along the normal recorded false), so it is used
+    only where the bodies leave the side open, turned over where SolidCraft's plane faces
+    the other way.
+    """
+    sketches = {p.get("sketch") for p in step.get("profiles") or [] if p.get("sketch")}
+    name = next(iter(sketches)) if len(sketches) == 1 else None
+    built = (ctx.get("frames") or {}).get(name)
+    boxes = [b.get("bbox_mm") for b in (step.get("x") or {}).get("bodies") or []]
+    if built and boxes and all(boxes):
+        n = frame_normal(built)
+        ds = [
+            offset_along([box[i][0], box[j][1], box[k][2]], built["origin"], n)
+            for box in boxes
+            for i in (0, 1)
+            for j in (0, 1)
+            for k in (0, 1)
+        ]
+        if min(ds) >= -1e-6 and max(ds) > 1e-6:
+            return None
+        if max(ds) <= 1e-6 and min(ds) < -1e-6:
+            return "negative"
+    pos = prop(step, "extentOne", "isPositiveDirection")
+    if pos is None:
+        return None
+    fusion = (ctx.get("fusion_frames") or {}).get(name)
+    if built and fusion and dot(frame_normal(built), frame_normal(fusion)) < 0:
+        pos = not pos
+    return None if pos else "negative"

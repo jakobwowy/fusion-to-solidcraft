@@ -147,6 +147,20 @@ Which designs are read:
   whole-face picks include edges where the face runs on tangentially, and Fusion passes over them), then one edge per
   command, where SolidCraft could not join the ends of several edges in one blend. The report notes
   `smooth_edges_dropped`, `edges_one_by_one` and the original refusal; the lockstep comparison still decides.
+- Join, cut and intersect extrudes name Fusion's bodies as `targets` when each has exactly one counterpart.
+  Without targets SolidCraft takes every body the tool touches (a lid was merged into the body beside it).
+- A hole drilled "to" a face ends where its axis meets the face Fusion's extent names (`toEntity`), its radius read from
+  Fusion's value when the diameter is a parameter; a countersink or counterbore starts at its sketch point, since
+  its recorded cylinder begins below the sink.
+- Through-all extrudes (`ThroughAllExtentDefinition`) become `through_all`, on the side Fusion's
+  `isPositiveDirection` gives.
+- An empty base feature at the start of a timeline (no bodies, a STEP file without a solid) is passed over instead
+  of failing the design at its first step.
+- An ellipse whose orientation Fusion did not report takes it from its major axis line (Fusion draws both axes as
+  construction lines through the centre).
+- Loft through sketch profiles (`solid.loft`), each section's profiles found again by area and centroid; rails,
+  centre lines, face or point sections and end conditions other than free are reported as not translated.
+- A design imported whole (no history) counts as matching when its import matches Fusion's bodies.
 
 ## Documentation
 

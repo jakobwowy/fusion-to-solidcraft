@@ -810,6 +810,8 @@ def one(path, out_path, cli, do_verify, with_constraints=False, export_step=None
                 }
                 if unmeasured:
                     report["import_bodies"]["surface_bodies_unmeasured"] = unmeasured
+                # a design imported whole has no step to compare after: the import is its end
+                report["final_bodies_match"] = ok
 
     if (
         FACE_ATTACH

@@ -32,7 +32,7 @@ def _hole_ends(x, positions, diameter, direction):
     run from where the drill enters the material to where it stopped, which is what
     SolidCraft's `to` needs. Only for axis-aligned holes, where a face's box gives its length.
     """
-    r = _mm(diameter)
+    r = _mm(diameter) if not isinstance(diameter, (int, float)) else float(diameter)
     if r is None or not direction:
         raise Skip("hole to a face without a plain diameter or direction")
     r /= 2.0
@@ -66,6 +66,50 @@ def _hole_ends(x, positions, diameter, direction):
         at = lambda t: [round(pos[i] + (t * u[i] if i == k else 0.0), 9) for i in range(3)]
         ends.append((at(lo), at(hi)))
     return ends
+
+
+def _plane_hit(pos, u, plane):
+    """Where the line from pos along u meets a plane {origin, normal}, or None."""
+    n, o = plane.get("normal"), plane.get("origin")
+    if not n or not o:
+        return None
+    dn = sum(u[i] * n[i] for i in range(3))
+    if abs(dn) < 1e-9:
+        return None
+    t = sum((o[i] - pos[i]) * n[i] for i in range(3)) / dn
+    return [round(pos[i] + t * u[i], 9) for i in range(3)] if t > 1e-9 else None
+
+
+def _to_face_ends(p, x, positions, diameter, direction, kind):
+    """[(entry, end)] per hole of a hole drilled "to" a face.
+
+    Fusion's extent names the face (`toEntity`); where it is a plane, each hole ends where its
+    axis meets it. A diameter given by a parameter is measured by Fusion's own value. A
+    countersink or counterbore starts at its sketch point: its straight part, the only
+    cylinder recorded, begins below the sink, inside the material. Otherwise the entry comes
+    from the hole's cylinder faces as before.
+    """
+    dval = (p.get("holeDiameter") or {}).get("value")
+    dmm = round(dval * 10.0, 9) if isinstance(dval, (int, float)) else diameter
+    surf = (((p.get("extentDefinition") or {}).get("toEntity") or {}).get("face") or {}).get("surface") or {}
+    u = None
+    if direction:
+        ln = norm(direction)
+        u = [c / ln for c in direction] if ln else None
+    hits = None
+    if u and surf.get("type") == "Plane":
+        hits = [_plane_hit(pos, u, surf) for pos in positions]
+        if not all(hits):
+            hits = None
+    if hits and kind in ("countersink", "counterbore"):
+        return [(pos, hit) for pos, hit in zip(positions, hits)]
+    try:
+        ends = _hole_ends(x, positions, dmm, direction)
+    except Skip:
+        if not hits:
+            raise
+        return [(pos, hit) for pos, hit in zip(positions, hits)]
+    return [(a, hit) for (a, _b), hit in zip(ends, hits)] if hits else ends
 
 
 def emit_hole(step, out, ctx):
@@ -107,7 +151,7 @@ def emit_hole(step, out, ctx):
     if depth:
         params["depth"] = depth
     elif etype == "OneSideToExtentDefinition":
-        ends = _hole_ends(x, positions, d, direction)
+        ends = _to_face_ends(p, x, positions, d, direction, params["type"])
     elif etype not in ("ThroughAllExtentDefinition", "AllExtentDefinition"):
         raise Skip(f"hole extent {etype} is not translated yet")
     tip = _unwrap(p.get("tipAngle"))

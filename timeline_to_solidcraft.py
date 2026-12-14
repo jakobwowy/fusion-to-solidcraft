@@ -1134,6 +1134,54 @@ def _hole_positions(p):
     return [pos] if pos else []
 
 
+def _mm(e):
+    m = re.match(r"^\s*([-+]?[0-9.]+)\s*(mm)?\s*$", str(e or ""))
+    return float(m.group(1)) if m else None
+
+
+def _hole_ends(x, positions, diameter, direction):
+    """[(entry point, end point)] per hole of a hole drilled "to" a face.
+
+    The extractor does not record the face the hole stops at (endFaces is empty once the
+    hole exists), but it records the hole's own cylinder faces. Along the hole's axis they
+    run from where the drill enters the material to where it stopped, which is what
+    SolidCraft's `to` needs. Only for axis-aligned holes, where a face's box gives its length.
+    """
+    r = _mm(diameter)
+    if r is None or not direction:
+        raise Skip("hole to a face without a plain diameter or direction")
+    r /= 2.0
+    ln = math.sqrt(_dot(direction, direction))
+    u = [c / ln for c in direction] if ln else None
+    if not u or sorted(abs(c) for c in u)[2] < 1 - 1e-9:
+        raise Skip("hole to a face along an axis that is not X, Y or Z")
+    k = max(range(3), key=lambda i: abs(u[i]))
+    cyl = [f for f in x.get("faces") or [] if (f.get("surface") or {}).get("type") == "Cylinder"
+           and f.get("bbox_mm")]
+    ends = []
+    for pos in positions:
+        lo = hi = None
+        for f in cyl:
+            sf = f["surface"]
+            if abs(sf.get("radius_mm", -1) - r) > 1e-3:
+                continue
+            a = sf.get("axis") or [0, 0, 0]
+            if abs(abs(a[k]) - 1) > 1e-6:
+                continue
+            if any(abs(sf["origin"][i] - pos[i]) > 1e-3 for i in range(3) if i != k):
+                continue
+            box = f["bbox_mm"]
+            for c in (box[0][k], box[1][k]):
+                t = (c - pos[k]) * u[k]
+                lo = t if lo is None else min(lo, t)
+                hi = t if hi is None else max(hi, t)
+        if lo is None or hi - lo < 1e-6:
+            raise Skip("hole to a face: no recorded cylinder face at one of its points")
+        at = lambda t: [round(pos[i] + (t * u[i] if i == k else 0.0), 9) for i in range(3)]
+        ends.append((at(lo), at(hi)))
+    return ends
+
+
 def emit_hole(step, out, ctx):
     x = _x(step)
     p = x.get("props") or {}
@@ -1169,8 +1217,11 @@ def emit_hole(step, out, ctx):
     ext = p.get("extentDefinition") or {}
     depth = _unwrap(ext.get("distance")) if isinstance(ext, dict) else None
     etype = ext.get("type") if isinstance(ext, dict) else None
+    ends = None
     if depth:
         params["depth"] = depth
+    elif etype == "OneSideToExtentDefinition":
+        ends = _hole_ends(x, positions, d, direction)
     elif etype not in ("ThroughAllExtentDefinition", "AllExtentDefinition"):
         raise Skip("hole extent {} is not translated yet".format(etype))
     tip = _unwrap(p.get("tipAngle"))
@@ -1178,8 +1229,13 @@ def emit_hole(step, out, ctx):
         if params["type"] == "simple":
             params["type"] = "drilled"
         params["tip_angle"] = tip
-    for pos in positions:
-        out.append({"command": "solid.hole", "params": dict(params, position=pos)})
+    for i, pos in enumerate(positions):
+        if ends:
+            # Start where the hole enters the material and drill to where Fusion's stopped.
+            out.append({"command": "solid.hole", "params": dict(params, position=ends[i][0],
+                                                                to=ends[i][1])})
+        else:
+            out.append({"command": "solid.hole", "params": dict(params, position=pos)})
     return {"diameter": d, "type": params["type"], "thread": params.get("thread"),
             "holes": len(positions)}
 

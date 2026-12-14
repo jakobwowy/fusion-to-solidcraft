@@ -118,6 +118,8 @@ Which designs are read:
   now holds SolidCraft's actual XZ frame.
 - A hole on several sketch points is drilled at every one of them. Before, only `position` (the first point) got
   a hole.
+- A hole drilled "to" a face (`OneSideToExtentDefinition`) is translated: each hole starts where its recorded
+  cylinder face enters the material and is drilled `to` where that face ends (axis-aligned holes only).
 
 ## Documentation
 

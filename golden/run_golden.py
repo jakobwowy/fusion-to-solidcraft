@@ -230,10 +230,41 @@ def case_holes_at_sketch_points():
     return doc, W * H * T - 2 * math.pi * (D / 2) ** 2 * T, 3
 
 
+def case_hole_to_face():
+    """A hole drilled "to" a face, with material beyond it: drilled through, it comes out wrong.
+
+    A 40 x 40 x 20 block with its right half cut down to a step at z = 12; the hole on the left
+    half stops at the step's height. Its cylinder face is what the extractor records.
+    """
+    S, T, Z, D = 40.0, 20.0, 12.0, 6.0
+    step_sk = sketch_rect(S / 2, S, name="Sketch2", x0=S / 2)
+    step_sk["plane"] = {"name": "Plane1", "kind": "ConstructionPlane"}
+    step_sk["transform"] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, T / 10.0,
+                            0.0, 0.0, 0.0, 1.0]
+    hole_face = {"surface": {"type": "Cylinder", "origin": [10.0, 20.0, 16.0],
+                             "axis": [0.0, 0.0, -1.0], "radius_mm": D / 2},
+                 "point": [10.0 - D / 2, 20.0, 16.0],
+                 "bbox_mm": [[10.0 - D / 2, 20.0 - D / 2, Z], [10.0 + D / 2, 20.0 + D / 2, T]]}
+    doc = design("HoleToFace", [], [
+        {"index": 0, "name": "Sketch1", "entity": "Sketch", "suppressed": False,
+         "sketch": sketch_rect(S, S)},
+        {"index": 1, "name": "Extrude1", "entity": "ExtrudeFeature", "suppressed": False,
+         "distance": {"expression": "20 mm", "value_mm": T}, "operation": "3",
+         "profiles": [{"sketch": "Sketch1", "point": [S / 2, S / 2], "area_mm2": S * S}]},
+        {"index": 2, "name": "Sketch2", "entity": "Sketch", "suppressed": False, "sketch": step_sk},
+        {"index": 3, "name": "Extrude2", "entity": "ExtrudeFeature", "suppressed": False,
+         "distance": {"expression": "-8 mm", "value_mm": Z - T}, "operation": "1",
+         "profiles": [{"sketch": "Sketch2", "point": [S * 0.75, S / 2], "area_mm2": S * S / 2}]},
+        _hole_step(4, [[10.0, 20.0, T]], D, {"_": "object", "type": "OneSideToExtentDefinition",
+                                             "matchShape": False}, faces=[hole_face])])
+    vol = S * S * T - (S / 2) * S * (T - Z) - math.pi * (D / 2) ** 2 * (T - Z)
+    return doc, vol, 5
+
+
 CASES = [case_rounded_plate, case_chamfered_block, case_shelled_box,
          case_parametric_rebuild, case_negative_controls,
          case_constrained_sketch, case_start_at_face, case_zup_xz_sketch,
-         case_holes_at_sketch_points]
+         case_holes_at_sketch_points, case_hole_to_face]
 
 
 def run(cmd):

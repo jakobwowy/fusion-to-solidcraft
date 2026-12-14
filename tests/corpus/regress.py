@@ -91,6 +91,15 @@ def _compare(old, new):
     return worse, better
 
 
+def _script(path, run_root):
+    """A script with its run's own folder written as <run>: an assembly links the designs of the
+    run it belongs to by absolute path (schema 29), which differs between two runs."""
+    with open(path, encoding="utf-8") as fh:
+        text = fh.read()
+    root = os.path.abspath(run_root)
+    return json.loads(text.replace(json.dumps(root)[1:-1], "<run>"))
+
+
 def diff(args):
     sa, ca = _files(args.base)
     sb, cb = _files(args.new)
@@ -101,7 +110,7 @@ def diff(args):
         if k in sa and k not in sb or k in ca and k not in cb:
             missing.append(k)
             continue
-        if k in sa and _load(sa[k]) != _load(sb[k]):
+        if k in sa and _script(sa[k], args.base) != _script(sb[k], args.new):
             changed.append(k)
         if k in ca:
             a, b = _summary(_load(ca[k])), _summary(_load(cb[k]))

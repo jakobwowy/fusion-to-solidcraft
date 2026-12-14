@@ -236,7 +236,9 @@ def geometry_fallback(timeline_path, out_path, report, cli, export_step=None):
     if not v.get("ok"):
         rec["error"] = v.get("error")
     else:
-        try:
+        from f2s.verify import cache
+
+        def save():
             subprocess.run(
                 [cli, "run", os.path.abspath(geo_json), "--save", os.path.abspath(geo_sc), "--quiet"],
                 capture_output=True,
@@ -246,6 +248,12 @@ def geometry_fallback(timeline_path, out_path, report, cli, export_step=None):
                 timeout=600,
                 cwd=os.path.dirname(cli) or None,
             )
+            return True
+
+        try:
+            # Kept in the cache with the file itself: the saved bytes differ from run to run, and
+            # an assembly that links this file (schema 29) has its content in every later key.
+            cache.call("save-geometry", cli, {"commands": cmds}, save, saves=geo_sc)
         except Exception as e:
             rec["error"] = f"save: {e}"
         want = report.get("fusion_final_volume_mm3") or report.get("fusion_volume_mm3")

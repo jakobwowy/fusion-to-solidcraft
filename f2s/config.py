@@ -68,6 +68,11 @@ LOCKSTEP_FAST_BODIES = 150  # from this many bodies on, a check measures only wh
 LOCKSTEP_SNAPS = 4
 
 
+# Where linked designs' translations are looked for: the run's outdir (set by the CLI). A linked
+# placement whose design is translated there becomes component.insert_design of its .sc.
+LINKED_ROOT = None
+
+
 USE_SESSION = os.environ.get("CROSSLINK_SESSION", "1") != "0"
 READ_ONLY = ("sketch.inspect", "document.", "inspect.", "model.")
 QUIET_COMMANDS = ("sketch.", "parameters.add", "component.create")  # change no body by themselves

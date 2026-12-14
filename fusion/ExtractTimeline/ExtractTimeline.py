@@ -28,7 +28,7 @@ SKETCH_GEOMETRY = True   # curve-by-curve sketch contents (the bulk of the outpu
 
 # Bumped whenever the captured shape changes, so re-running upgrades older files in place
 # instead of skipping them -- a resumable run should not also mean a stale one.
-SCHEMA = 28   # 28 = 27 with fillet and chamfer sets that hold whole faces recorded as the faces' edges (from_faces), and each set's isTangentChain # 27 = 26 with before-step inputs resumed on the next visit (inputs_pending) # 26 = 25 plus mesh bases (a design whose mesh steps come first and real modelling after is read from the step after its last mesh step on; that state is its starting body) # 25 = 24 made affordable for big assemblies (linked designs read and hidden as a whole, per-step times, linked body lists written once) # 24 = 23 with body lists for big assemblies (linked bodies read once, cap 6000) # 23 = 22 with its test's fixes (feature results read rolled back again, mesh STL written directly) # Crosslink 2026-11-15: 17-21 add `x` (feature inputs/results), per-step bodies, spline shapes, sketch texts; 22 adds frozen states, mesh files, parent components
+SCHEMA = 29   # 29 = 28 with the design each linked placement comes from (`link`: id, path, version) # 28 = 27 with fillet and chamfer sets that hold whole faces recorded as the faces' edges (from_faces), and each set's isTangentChain # 27 = 26 with before-step inputs resumed on the next visit (inputs_pending) # 26 = 25 plus mesh bases (a design whose mesh steps come first and real modelling after is read from the step after its last mesh step on; that state is its starting body) # 25 = 24 made affordable for big assemblies (linked designs read and hidden as a whole, per-step times, linked body lists written once) # 24 = 23 with body lists for big assemblies (linked bodies read once, cap 6000) # 23 = 22 with its test's fixes (feature results read rolled back again, mesh STL written directly) # Crosslink 2026-11-15: 17-21 add `x` (feature inputs/results), per-step bodies, spline shapes, sketch texts; 22 adds frozen states, mesh files, parent components
 
 # Crosslink 2026-11-15 (schema 22): steps whose result the rebuild could not reproduce. The
 # translator writes this list after a run ({"<path under OUT_DIR without suffix>": [step, ...]});
@@ -1249,6 +1249,7 @@ def still_current(seen):
       26      mesh bases (designs modelled after their last mesh step)
       27      before-step inputs that the old wall-clock budget cut off (inputs_lost)
       28      fillet and chamfer sets that hold whole faces (designs with either feature)
+      29      the design a linked placement comes from (designs with a linked occurrence)
     """
     schema = seen.get("schema", 0)
     if schema >= SCHEMA:
@@ -1268,6 +1269,9 @@ def still_current(seen):
     if schema < 27 and inputs_lost(seen):
         return False
     if schema < 28 and any(r.get("entity") in ("FilletFeature", "ChamferFeature")
+                           for r in seen.get("timeline") or []):
+        return False
+    if schema < 29 and any(r.get("entity") == "Occurrence" and r.get("referenced")
                            for r in seen.get("timeline") or []):
         return False
     return True
@@ -2301,13 +2305,40 @@ def describe_occurrence(ent):
         rec["bodies"] = ent.bRepBodies.count
     except Exception:
         pass
-    # A document reference names the design this placement came from.
+    # Schema 29: a linked placement names the design it came from, as this extractor names
+    # designs (hub/project/folders/name, its lineage id), and the version the assembly uses. The
+    # translator inserts that design's own translation there (component.insert_design) instead
+    # of taking Fusion's geometry. (Before, "referencedFileName" and "id" were asked for, which
+    # DocumentReference does not have, so nothing was written.)
     ref = get(ent, "documentReference")
-    if ref is not None:
-        for key, attr in (("ref_name", "referencedFileName"), ("ref_id", "id")):
-            v = get(ref, attr)
-            if isinstance(v, str):
-                rec[key] = v
+    if ref is not None and rec.get("referenced"):
+        link = {}
+        df = get(ref, "dataFile")
+        if df is not None:
+            for key, attr in (("id", "id"), ("name", "name"), ("latest_version", "versionNumber")):
+                v = get(df, attr)
+                if isinstance(v, (str, int)) and not isinstance(v, bool):
+                    link[key] = v
+            parts, f = [], get(df, "parentFolder")
+            while f is not None:
+                n = get(f, "name")
+                parent = get(f, "parentFolder")
+                if parent is None:
+                    break  # the project's root folder carries the project's name
+                parts.append(safe(n or ""))
+                f = parent
+            proj = get(df, "parentProject")
+            hub = get(proj, "parentHub") if proj is not None else None
+            head = [safe(get(hub, "name") or "hub"), safe(get(proj, "name") or "project")]
+            link["path"] = "/".join(head + list(reversed(parts)) + [safe(link.get("name") or "")])
+        v = get(ref, "version")
+        if isinstance(v, int) and not isinstance(v, bool):
+            link["version"] = v
+        v = get(ref, "isOutOfDate")
+        if isinstance(v, bool):
+            link["out_of_date"] = v
+        if link:
+            rec["link"] = link
     return rec
 
 

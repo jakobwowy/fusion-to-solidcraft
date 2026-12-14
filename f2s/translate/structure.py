@@ -3,6 +3,7 @@
 
 import os
 
+from f2s import config
 from f2s.errors import Skip
 
 
@@ -19,6 +20,10 @@ def emit_occurrence(step, out, ctx):
     comp = step.get("component")
     if not comp:
         raise Skip("component has no recorded name")
+    if step.get("referenced") and step.get("link"):
+        got = _emit_linked(step, comp, out, ctx)
+        if got is not None:
+            return got
     after, before = step.get("bodies_after"), ctx.get("fusion_bodies") or []
     if isinstance(after, list):
         solid = [b for b in after if b.get("solid") is not False]
@@ -36,6 +41,76 @@ def emit_occurrence(step, out, ctx):
     out.append({"command": "component.create", "params": {"name": comp, "activate": False}})
     made.add(comp)
     return {"component": comp}
+
+
+def linked_sc(link):
+    """The design file an assembly links for this linked design, or None.
+
+    Its translation when that ends with Fusion's bodies, else its exact geometry (the
+    .geometry.sc the run writes from Fusion's final state) when that matches; a translation
+    known to be wrong would carry its mistake into every assembly that uses it.
+    -> (path, "translation" | "geometry") or None
+    """
+    import json
+
+    root = config.LINKED_ROOT
+    if not root or not isinstance(link, dict) or not link.get("path"):
+        return None
+    base = os.path.join(root, link["path"])
+    try:
+        with open(base + ".coverage.json", encoding="utf-8") as fh:
+            cov = json.load(fh)
+    except (OSError, ValueError):
+        return None
+    if cov.get("final_bodies_match") and os.path.isfile(base + ".sc"):
+        return base + ".sc", "translation"
+    geo = cov.get("geometry_sc") or {}
+    if geo.get("matches") and os.path.isfile(base + ".geometry.sc"):
+        return base + ".geometry.sc", "geometry"
+    return None
+
+
+def _emit_linked(step, comp, out, ctx):
+    """Schema 29: a placement of another design that this run translated as well.
+
+    The assembly links that design's .sc (component.insert_design), as Fusion links the design,
+    and puts the placement where Fusion has it. The step check then compares the bodies that
+    came in with Fusion's; a linked design whose translation is not right is caught there and
+    Fusion's state is taken instead, as before. -> the step's record, or None (not translated)
+    """
+    found = linked_sc(step.get("link"))
+    if found is None:
+        return None
+    path, kind = found
+    full = step.get("full_path") or ""
+    m = step.get("transform")
+    if not full or "+" in full or not (isinstance(m, list) and len(m) == 16):
+        # Fusion gave no place for it (a placement inside another component): not yet
+        return None
+    placed = ctx.setdefault("linked_placements", {})
+    if full and full in placed:
+        return {"carried": True}  # the same placement again (Fusion lists some twice)
+    links = ctx.setdefault("linked_components", {})
+    n = links.get(comp, 0) + 1
+    params = {"path": path, "name": comp}
+    if n > 1:
+        params["reuse"] = True
+    out.append({"command": "component.insert_design", "params": params})
+    occ = f"{comp}:{n}"
+    # Fusion's matrix is row-major with its translation in cm
+    rows = [m[0:3] + [m[3] * 10.0], m[4:7] + [m[7] * 10.0], m[8:11] + [m[11] * 10.0]]
+    ident = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]]
+    if any(abs(a - b) > 1e-9 for r, q in zip(rows, ident) for a, b in zip(r, q)):
+        out.append(
+            {
+                "command": "occurrence.move",
+                "params": {"occurrence": occ, "to_matrix": rows, "move_grounded": True},
+            }
+        )
+    links[comp] = n
+    placed[full] = occ
+    ctx.setdefault("components", set()).add(comp)
+    return {"component": comp, "linked": step["link"].get("path"), "linked_file": kind, "occurrence": occ}
 
 
 def _import_name(step, k=0):

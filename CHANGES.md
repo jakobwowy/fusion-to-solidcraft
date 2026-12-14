@@ -40,7 +40,7 @@ real hub of 215 designs. Code comments marked `Crosslink <date>` belong to these
   the run with the folder named instead of a traceback, and a design or project is never skipped silently (it would
   be marked `gone_from_hub`).
 
-## ExtractTimeline (the JSON `SCHEMA`, 16 upstream, 26 now)
+## ExtractTimeline (the JSON `SCHEMA`, 16 upstream, 29 now)
 
 Reading more of each design:
 - Splines carry `nurbs` (control points, degree, knots, weights) and `samples`; sketch texts carry words, font,
@@ -168,6 +168,16 @@ Which designs are read:
   is left out when the rebuild without it pairs with Fusion's bodies; built anyway, every later step compared
   against the wrong body.
 - Canvas (a reference image) and Snapshot (a saved position) are carried: they hold no geometry.
+- Linked components (schema 29): ExtractTimeline writes, for each linked placement, the design it comes from
+  (`link`: lineage id, hub/project/folder path, the version used). The translator translates linked designs first
+  and inserts them with `component.insert_design` at Fusion's placement (`occurrence.move` with the matrix, cm
+  turned into mm) when the linked design's translation ends with Fusion's bodies, else its exact geometry
+  (`.geometry.sc`) when that matches; without either, or without a placement Fusion reports (one inside another
+  component), Fusion's state is taken as before. Corpus: EndstopHalter fully translated, AbsaugungKugelVentil's
+  final bodies now match Fusion (step checks 46 -> 64 of 69).
+- The geometry fallback's saved design is kept in the engine cache too (its bytes differ between runs, and an
+  assembly that links it has its content in every later key); `regress.py diff` writes each run's own folder as
+  `<run>` before comparing scripts.
 - A step that changed no solid body in Fusion and is left out gets its own status `no-effect` (and
   `steps_no_effect` in the report) instead of being counted as frozen: nothing of Fusion's geometry is taken over,
   the rebuild stays editable, so it counts as rebuilt. In the corpus 13 of 33 "frozen" steps were of this kind

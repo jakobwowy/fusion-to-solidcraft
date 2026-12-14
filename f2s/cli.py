@@ -16,6 +16,26 @@ from f2s.verify.grade import compare_to_fusion, fusion_volumes, geometry_fallbac
 from f2s.verify.session import end_session
 
 
+def _stem(f, root):
+    return os.path.relpath(f, root).replace("\\", "/")[: -len(".timeline.json")]
+
+
+def linked_designs(files):
+    """The design paths (as stems under the corpus root) that a linked placement names."""
+    out = set()
+    for f in files:
+        try:
+            with open(f, encoding="utf-8") as fh:
+                doc = json.load(fh)
+        except (OSError, ValueError):
+            continue
+        for step in doc.get("timeline") or []:
+            link = step.get("link") if isinstance(step, dict) else None
+            if isinstance(link, dict) and link.get("path"):
+                out.add(link["path"])
+    return out
+
+
 def run_fingerprint(args):
     """What every result of a run depends on besides the design's own files."""
 
@@ -231,11 +251,19 @@ def main():
                 return rel, rel[: -len(".timeline.json")], previous[rel], None
             return work(f)
 
-        # The biggest timelines first, so the longest design does not start last and keep the
-        # whole run waiting on it; the results stay in the order of `files`.
-        order = sorted(range(len(files)), key=lambda i: -os.path.getsize(files[i]))
+        # Designs that other designs of this run link to come first (schema 29): an assembly
+        # inserts their saved translation (component.insert_design), so it must be there. Within
+        # each group the biggest timelines first, so the longest design does not start last and
+        # keep the whole run waiting on it; the results stay in the order of `files`.
+        config.LINKED_ROOT = os.path.abspath(args.outdir)
+        linked = linked_designs(files)
+        first = [i for i in range(len(files)) if _stem(files[i], root) in linked]
+        rest = [i for i in range(len(files)) if _stem(files[i], root) not in linked]
+        done = {}
         with ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
-            done = dict(zip(order, pool.map(work_or_reuse, [files[i] for i in order])))
+            for group in (first, rest):
+                order = sorted(group, key=lambda i: -os.path.getsize(files[i]))
+                done.update(zip(order, pool.map(work_or_reuse, [files[i] for i in order])))
         results = [done[i] for i in range(len(files))]
 
         # Crosslink 2026-11-21: a build that runs out of time under load (several jobs, a busy

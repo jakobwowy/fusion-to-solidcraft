@@ -78,16 +78,17 @@ def _summary(cov):
     }
 
 
-def _worse(a, b):
-    """Reasons why run b is worse than run a for one design."""
-    why = []
-    if b["translated"] < a["translated"]:
-        why.append("translated {} -> {}".format(a["translated"], b["translated"]))
-    if b["lockstep_ok"] < a["lockstep_ok"]:
-        why.append("lockstep matches {} -> {}".format(a["lockstep_ok"], b["lockstep_ok"]))
-    if a["final_match"] and not b["final_match"]:
-        why.append("final bodies no longer match Fusion")
-    return why
+def _compare(old, new):
+    """(reasons new is worse, reasons new is better) for one design, written old -> new."""
+    worse, better = [], []
+    for key, label in (("translated", "translated"), ("lockstep_ok", "lockstep matches")):
+        if new[key] != old[key]:
+            (worse if new[key] < old[key] else better).append(f"{label} {old[key]} -> {new[key]}")
+    if old["final_match"] != new["final_match"]:
+        (better if new["final_match"] else worse).append(
+            "final bodies " + ("now match Fusion" if new["final_match"] else "no longer match Fusion")
+        )
+    return worse, better
 
 
 def diff(args):
@@ -104,11 +105,11 @@ def diff(args):
             changed.append(k)
         if k in ca:
             a, b = _summary(_load(ca[k])), _summary(_load(cb[k]))
-            w = _worse(a, b)
+            w, g = _compare(a, b)
             if w:
-                worse.append((k, w))
-            elif _worse(b, a):
-                better.append((k, _worse(b, a)))
+                worse.append((k, w + g))
+            elif g:
+                better.append((k, g))
     print(
         f"designs: {len(keys)}  scripts changed: {len(changed)}  worse: {len(worse)}  better: {len(better)}  missing: {len(missing)}"
     )

@@ -590,6 +590,47 @@ def case_marker_after_suppressed():
     return doc, S * S * T, 6
 
 
+def case_two_distance_chamfer():
+    """A chamfer with two distances: each vertical edge loses a right triangle D1 x D2.
+
+    Taken as an equal-distance chamfer of D1, the second distance is lost and the triangles
+    come out D1 x D1.
+    """
+    W, H, T, D1, D2 = 50.0, 30.0, 20.0, 3.0, 2.0
+    doc = design(
+        "TwoDistanceChamfer",
+        [],
+        [
+            {"index": 0, "name": "Sketch1", "entity": "Sketch", "suppressed": False, "sketch": sketch_rect(W, H)},
+            {
+                "index": 1,
+                "name": "Extrude1",
+                "entity": "ExtrudeFeature",
+                "suppressed": False,
+                "distance": {"expression": "20 mm", "value_mm": T},
+                "operation": "3",
+                "profiles": [{"sketch": "Sketch1", "point": [W / 2, H / 2], "area_mm2": W * H}],
+            },
+            {
+                "index": 2,
+                "name": "Chamfer1",
+                "entity": "ChamferFeature",
+                "suppressed": False,
+                "edge_count": 4,
+                "edge_sets": [
+                    {
+                        "edge_points": [[0, 0, T / 2], [W, 0, T / 2], [W, H, T / 2], [0, H, T / 2]],
+                        "kind": "TwoDistancesChamferEdgeSet",
+                        "distance": {"expression": "3 mm", "value_mm": D1},
+                        "distance2": {"expression": "2 mm", "value_mm": D2},
+                    }
+                ],
+            },
+        ],
+    )
+    return doc, W * H * T - 4 * (D1 * D2 / 2) * T, 3
+
+
 CASES = [
     case_rounded_plate,
     case_chamfered_block,
@@ -602,6 +643,7 @@ CASES = [
     case_holes_at_sketch_points,
     case_hole_to_face,
     case_marker_after_suppressed,
+    case_two_distance_chamfer,
 ]
 
 

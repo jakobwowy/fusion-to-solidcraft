@@ -2,23 +2,19 @@
 """Fillet, chamfer, shell, draft, offset faces."""
 
 from f2s.errors import Skip
+from f2s.model.records import edge_sets
 from f2s.model.values import expr, inp
 
 
-def _sets_of(step, size_keys):
-    """One record per edge set. A single Fusion fillet can round groups to different radii, so
-    each set becomes its own command rather than being flattened to one size."""
-    sets = step.get("edge_sets")
-    if sets:
-        return [
-            (s["edge_points"], next((expr(s.get(k)) for k in size_keys if s.get(k)), None))
-            for s in sets
-            if s.get("edge_points")
-        ]
-    pts = step.get("edge_points")
-    if pts:
-        return [(pts, next((expr(step.get(k)) for k in size_keys if step.get(k)), None))]
-    return []
+def _tangent_param(es):
+    """SolidCraft's tangent_chain for an edge set, or None to keep its default (true).
+
+    Off where Fusion had it off, and where Fusion selected whole faces: their edges are listed
+    one by one, and following tangent chains from them could reach edges outside those faces.
+    """
+    if es.from_faces or es.tangent_chain is False:
+        return False
+    return None
 
 
 def _only_body(step, ctx):
@@ -41,41 +37,52 @@ def _only_body(step, ctx):
 
 
 def emit_fillet(step, out, ctx):
-    sets = _sets_of(step, ("radius",))
+    sets = edge_sets(step, ("radius",))
     if not sets:
         raise Skip("no edge geometry captured ({} edges referenced)".format(step.get("edge_count", "?")))
     made = 0
-    for pts, size in sets:
-        size = size or expr(step.get("radius"))
+    for es in sets:
+        size = es.size or expr(step.get("radius"))
         if not size:
             continue
-        params = {"edges": pts, "radius": size}
+        params = {"edges": es.points, "radius": size}
         if _only_body(step, ctx):
             params["body"] = _only_body(step, ctx)
+        if _tangent_param(es) is not None:
+            params["tangent_chain"] = _tangent_param(es)
         out.append({"command": "solid.fillet", "params": params})
         made += 1
     if not made:
         raise Skip("no radius expression on any edge set")
-    return {"edge_sets": made, "edges": sum(len(p) for p, _ in sets)}
+    return {"edge_sets": made, "edges": sum(len(es.points) for es in sets)}
 
 
 def emit_chamfer(step, out, ctx):
-    sets = _sets_of(step, ("distance", "radius"))
+    sets = edge_sets(step, ("distance", "radius"))
     if not sets:
         raise Skip("no edge geometry captured ({} edges referenced)".format(step.get("edge_count", "?")))
     made = 0
-    for pts, size in sets:
-        size = size or expr(step.get("distance")) or expr(step.get("radius"))
+    for es in sets:
+        size = es.size or expr(step.get("distance")) or expr(step.get("radius"))
         if not size:
             continue
-        params = {"edges": pts, "distance": size}
+        params = {"edges": es.points, "distance": size}
+        # Two distances, or a distance and an angle. Which face counts as the first is not
+        # recorded; SolidCraft takes the one facing up most, and the lockstep check says
+        # whether that was Fusion's.
+        if es.size2:
+            params["distance2"] = es.size2
+        elif es.angle:
+            params["angle"] = es.angle
         if _only_body(step, ctx):
             params["body"] = _only_body(step, ctx)
+        if _tangent_param(es) is not None:
+            params["tangent_chain"] = _tangent_param(es)
         out.append({"command": "solid.chamfer", "params": params})
         made += 1
     if not made:
         raise Skip("no chamfer distance on any edge set")
-    return {"edge_sets": made, "edges": sum(len(p) for p, _ in sets)}
+    return {"edge_sets": made, "edges": sum(len(es.points) for es in sets)}
 
 
 def _opened_faces(step, ctx):

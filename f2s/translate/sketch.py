@@ -1,0 +1,415 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Sketches: curves, texts, constraints, profiles."""
+
+import json
+import math
+import os
+import subprocess
+
+from f2s.config import SPLINE_POINTS, TEXT_SPLINE_POINTS
+from f2s.errors import Skip
+from f2s.geometry.frames import ORIGIN_PLANES, PLANE_FRAMES, _same_frame, plane_frame
+
+def emit_sketch(step, out, ctx):
+    sk = step.get("sketch") or {}
+    plane = (sk.get("plane") or {}).get("name")
+    if plane in ORIGIN_PLANES:
+        spec = plane
+        # Fusion's sketch axes on an origin plane depend on the design's up direction: in a
+        # Z-up design its XZ sketch runs x along -Z and y along -X, which SolidCraft's "XZ" does
+        # not. The curves are in Fusion's sketch coordinates, so naming the plane turned the
+        # part 90 degrees about Y. Where the frames differ, give Fusion's frame instead.
+        own = plane_frame(sk)
+        if own and not _same_frame(own, PLANE_FRAMES[plane]):
+            spec = own
+    else:
+        spec = plane_frame(sk)
+        if spec is None:
+            raise Skip(
+                "sketch is on {} and carries no usable coordinate frame".format(
+                    plane or "an unnamed plane"))
+
+    first_cmd = len(out)
+    ctx.setdefault("sketch_recs", {})[sk.get("name")] = sk
+    ctx.setdefault("plane_specs", {})[sk.get("name")] = spec
+    out.append({"command": "sketch.create", "params": {"plane": spec}})
+    # The engine names sketches Sketch1, Sketch2, ... in the order they are created. Features
+    # name their sketch, because the last one drawn is not always the one they use.
+    ctx.setdefault("sc_sketch", {})[sk.get("name")] = "Sketch{}".format(
+        sum(1 for c in out if c["command"] == "sketch.create"))
+
+    curves = sk.get("curves") or []
+    if not curves:
+        if sk.get("texts"):
+            # A sketch that holds only text: nothing to draw now, the text is drawn as its
+            # outline when a feature uses it.
+            del out[first_cmd:]
+            ctx["sc_sketch"].pop(sk.get("name"), None)
+            ctx["sketches"].add(sk.get("name"))
+            return {"curves_made": 0, "texts": len(sk["texts"])}
+        raise Skip("sketch has no readable curves")
+
+    made = 0
+    unsupported = {}
+    # SolidCraft names sketch curves predictably and per type -- l1, l2 for lines, c1 for
+    # circles, a1 for arcs -- and addresses their points as "l1.start", "c1.center". Counting
+    # as we emit therefore tells us the id of every curve without having to read anything back,
+    # which is what lets a constraint be written in the same script that creates its operands.
+    seq = {"line": 0, "circle": 0, "arc": 0}
+    prefix = {"line": "l", "circle": "c", "arc": "a"}
+    ids = {}  # Fusion entity token -> SolidCraft curve id
+
+    for c in curves:
+        kind = c.get("type")
+        cons = bool(c.get("construction"))
+        try:
+            if kind == "line" and c.get("start") and c.get("end"):
+                out.append({"command": "sketch.line",
+                            "params": {"points": [c["start"], c["end"]], "construction": cons}})
+            elif kind == "circle" and c.get("center") and c.get("radius_mm") is not None:
+                out.append({"command": "sketch.circle.center",
+                            "params": {"center": c["center"], "radius": c["radius_mm"],
+                                       "construction": cons}})
+            elif kind == "arc" and c.get("center") and c.get("start") and c.get("end"):
+                out.append({"command": "sketch.arc.center_point",
+                            "params": {"center": c["center"], "start": c["start"],
+                                       "end": c["end"], "construction": cons}})
+            elif kind in ("fitted_spline", "fixed_spline", "control_spline", "conic") and \
+                    c.get("samples"):
+                # Crosslink 2026-11-15 (schema 18): points Fusion measured along the curve. A
+                # fit spline through them follows the real shape closely; the original's own
+                # control points would need knots and weights the target's spline does not take.
+                pts = [q for q in c["samples"] if q]
+                # 400 fit points per spline made the engine take minutes per build on logo
+                # sketches; 33 evenly spread ones keep the shape (ends always included).
+                if len(pts) > SPLINE_POINTS:
+                    step = (len(pts) - 1) / float(SPLINE_POINTS - 1)
+                    pts = [pts[int(round(k * step))] for k in range(SPLINE_POINTS)]
+                if any(len(q) != 2 for q in pts):
+                    raise ValueError("spline leaves the sketch plane")
+                prm = {"points": pts, "construction": cons}
+                if len(pts) > 3 and math.hypot(pts[0][0] - pts[-1][0],
+                                               pts[0][1] - pts[-1][1]) < 1e-7:
+                    prm = {"points": pts[:-1], "periodic": True, "construction": cons}
+                out.append({"command": "sketch.spline.fit_point", "params": prm})
+            elif kind == "fitted_spline" and c.get("points"):
+                pts = [p for p in c["points"] if p]
+                if len(pts) < 2:
+                    raise ValueError("too few points")
+                out.append({"command": "sketch.spline.fit_point",
+                            "params": {"points": pts, "construction": cons}})
+            elif kind == "ellipse" and c.get("center") and c.get("major_end") and \
+                    c.get("minor_radius_mm") and not c.get("orientation_unrecorded") and \
+                    not c.get("axis_labels_suspect"):
+                out.append({"command": "sketch.ellipse",
+                            "params": {"center": c["center"], "major": c["major_end"],
+                                       "minor_radius": c["minor_radius_mm"], "axes": False,
+                                       "construction": cons}})
+            elif kind == "ellipse":
+                raise ValueError("ellipse needs major/minor axes that were not captured")
+            else:
+                raise ValueError("no mapping")
+            made += 1
+            if kind in seq:
+                seq[kind] += 1
+                tok = c.get("token")
+                if tok:
+                    ids[tok] = "{}{}".format(prefix[kind], seq[kind])
+        except Exception as e:
+            unsupported[kind] = unsupported.get(kind, 0) + 1
+            del e
+
+    if not made:
+        raise Skip("no curve in this sketch could be translated ({})".format(
+            ", ".join("{}x{}".format(v, k) for k, v in unsupported.items()) or "empty"))
+
+    ctx["sketches"].add(sk.get("name"))
+    ctx.setdefault("fusion_frames", {})[sk.get("name")] = plane_frame(sk)
+    ctx.setdefault("curve_bounds", {})[sk.get("name")] = curve_bounds(curves)
+    ctx.setdefault("sketch_cmds", {})[sk.get("name")] = list(out[first_cmd:])
+    ctx.setdefault("frames", {})[sk.get("name")] = (
+        spec if isinstance(spec, dict) else PLANE_FRAMES.get(spec))
+
+    extra = {}
+    if ctx.get("constraints"):
+        extra = emit_sketch_relations(sk, ids, out)
+    return dict({"curves_made": made}, **extra) if not unsupported else \
+        dict({"curves_made": made, "curves_skipped": unsupported}, **extra)
+
+    return {"curves_made": made, "curves_skipped": unsupported} if unsupported else {"curves_made": made}
+
+
+
+# Fusion constraint name -> SolidCraft command, for the ones that take two operands the same way.
+CONSTRAINT_CMDS = {
+    "parallel": "sketch.constraint.parallel",
+    "perpendicular": "sketch.constraint.perpendicular",
+    "collinear": "sketch.constraint.collinear",
+    "concentric": "sketch.constraint.concentric",
+    "equal": "sketch.constraint.equal",
+    "tangent": "sketch.constraint.tangent",
+    "symmetry": "sketch.constraint.symmetry",
+    "midpoint": "sketch.constraint.midpoint",
+}
+
+# Dimension class name -> the kind of dimension to place.
+DIMENSION_KINDS = {
+    "linear": "distance", "offset": "distance", "lineardiameter": "diameter",
+    "radial": "radius", "diameter": "diameter", "angular": "angle",
+    "distancebetweenlines": "distance", "distancebetweenpointandline": "distance",
+}
+
+
+def emit_sketch_relations(sk, ids, out):
+    """Re-apply Fusion's constraints and dimensions to the curves just created.
+
+    Without these the geometry lands in the right place but holds no relationships, so changing a
+    parameter moves nothing in the sketch. With them, a dimension driven by "width" still drives
+    the part. Coincidence is left to the curve commands, which already join points that meet;
+    re-stating it would only risk an over-constrained sketch for no gain.
+    """
+    made = {"constraints": 0, "dimensions": 0, "skipped": 0}
+
+    for k in sk.get("constraints") or []:
+        cmd = CONSTRAINT_CMDS.get((k.get("type") or "").lower())
+        refs = [ids.get(t) for t in (k.get("refs") or [])]
+        refs = [r for r in refs if r]
+        if not cmd or len(refs) < 2:
+            made["skipped"] += 1
+            continue
+        out.append({"command": cmd, "params": {"a": refs[0], "b": refs[1]}})
+        made["constraints"] += 1
+
+    for d in sk.get("dimensions") or []:
+        kind = DIMENSION_KINDS.get((d.get("type") or "").lower())
+        refs = [ids.get(t) for t in (d.get("refs") or [])]
+        refs = [r for r in refs if r]
+        value = d.get("expression")
+        if not kind or not refs or not value:
+            made["skipped"] += 1
+            continue
+        params = {"entities": refs[:2], "type": kind, "value": value}
+        out.append({"command": "sketch.dimension", "params": params})
+        made["dimensions"] += 1
+
+    return {"relations": made} if (made["constraints"] or made["dimensions"]) else {}
+
+
+# ---------------------------------------------------------------------------
+# features
+# ---------------------------------------------------------------------------
+
+def curve_bounds(curves):
+    """2D extent of a sketch's curves in sketch coordinates (mm), or None."""
+    xs, ys = [], []
+    for c in curves:
+        r = c.get("radius_mm") or 0.0
+        ctr = c.get("center")
+        if ctr and c.get("type") in ("circle", "arc"):
+            if not r and c.get("start"):
+                r = math.hypot(c["start"][0] - ctr[0], c["start"][1] - ctr[1])
+            xs += [ctr[0] - r, ctr[0] + r]
+            ys += [ctr[1] - r, ctr[1] + r]
+        for k in ("start", "end"):
+            if c.get(k):
+                xs.append(c[k][0]); ys.append(c[k][1])
+        for q in c.get("points") or []:
+            if q:
+                xs.append(q[0]); ys.append(q[1])
+    if not xs:
+        return None
+    return (min(xs), min(ys), max(xs), max(ys))
+
+
+def profile_point(prof, ctx):
+    """The 2D pick point of a profile, in its sketch's coordinates.
+
+    Crosslink 2026-11-15. The extractor's `point` is `modelToSketchSpace(centroid)`, but Fusion
+    returns a profile's centroid and bounding box in SKETCH space for most sketches (1,624 of
+    1,740 profiles on rotated sketches across the hub have z == 0 there), so the conversion is
+    applied to a point that is already local and lands somewhere else: every sketch off XY gave
+    "unknown profile". The raw `centroid_model` is kept in the timeline, so the right point can
+    be recovered here without going back to Fusion: test both readings against where the
+    sketch's curves actually are and take the one that fits.
+    """
+    pt = prof.get("point")
+    c = prof.get("centroid_model")
+    if not c or len(c) < 3:
+        return pt
+    name = prof.get("sketch")
+    frame = (ctx.get("fusion_frames") or {}).get(name)
+    bounds = (ctx.get("curve_bounds") or {}).get(name)
+    bb = prof.get("bbox_model") or [c, c]
+
+    def inside(q, tol):
+        return bounds is None or (bounds[0] - tol <= q[0] <= bounds[2] + tol
+                                  and bounds[1] - tol <= q[1] <= bounds[3] + tol)
+
+    tol = 1e-3 + (0.01 * max(bounds[2] - bounds[0], bounds[3] - bounds[1]) if bounds else 0.0)
+
+    # reading A: the values are already sketch coordinates
+    a_ok = all(abs(q[2]) < 1e-6 for q in [c] + list(bb)) and inside(c, tol)
+    a_pt = [round(c[0], 9), round(c[1], 9)]
+
+    # reading B: the values are model coordinates and must be projected onto the sketch plane
+    b_ok, b_pt = False, None
+    if frame:
+        o, x, y = frame["origin"], frame["x_dir"], frame["y_dir"]
+        n = [x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]]
+
+        def local(q):
+            d = [q[i] - o[i] for i in range(3)]
+            return (sum(d[i] * x[i] for i in range(3)), sum(d[i] * y[i] for i in range(3)),
+                    sum(d[i] * n[i] for i in range(3)))
+        lc = local(c)
+        b_pt = [round(lc[0], 9), round(lc[1], 9)]
+        b_ok = all(abs(local(q)[2]) < 1e-4 for q in [c] + list(bb)) and inside(lc, tol)
+
+    if a_ok and not b_ok:
+        return a_pt
+    if b_ok and not a_ok:
+        return b_pt
+    if a_ok and b_ok:
+        return a_pt
+    return pt or a_pt
+
+
+def target_profiles(name, ctx):
+    """The profiles SolidCraft itself finds in a translated sketch (index, area, centroid).
+
+    Crosslink 2026-11-15. Builds the sketch on its own with the CLI and asks `sketch.inspect`.
+    Cached per sketch; None when no CLI is at hand or the sketch does not build alone.
+    """
+    cache = ctx.setdefault("target_profiles", {})
+    if name in cache:
+        return cache[name]
+    cache[name] = None
+    cli, cmds = ctx.get("cli"), (ctx.get("sketch_cmds") or {}).get(name)
+    if not cli or not cmds:
+        return None
+    import tempfile
+    fd, tmp = tempfile.mkstemp(suffix=".json")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump({"commands": cmds + [{"command": "sketch.inspect", "params": {}}]}, fh)
+        p = subprocess.run([cli, "run", tmp, "--results"], capture_output=True, text=True, encoding="utf-8", errors="replace",
+                           timeout=120, cwd=os.path.dirname(cli) or None)
+        res = json.loads(p.stdout)
+        res = res.get("results", res) if isinstance(res, dict) else res
+        last = res[-1]
+        last = last.get("result", last) if isinstance(last, dict) else last
+        cache[name] = last.get("profiles")
+    except Exception:
+        cache[name] = None
+    finally:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+    return cache[name]
+
+
+def match_profiles(profs, ctx):
+    """Indices of the SolidCraft profiles that are the same regions as these Fusion profiles.
+
+    A centroid is not a pick: for an L, a ring or a crescent it lies outside its own region, and
+    two nested regions can share one. Area plus centroid identifies the region itself, so the
+    feature can name it by index (SolidCraft then stores it by its curves). Returns None unless
+    every profile finds its own region: the engine does not take indices and points mixed.
+    """
+    used, out = set(), []
+    for prof in profs:
+        found = target_profiles(prof.get("sketch"), ctx)
+        area, c = prof.get("area_mm2"), profile_point(prof, ctx)
+        if not found or not area or not c:
+            return None
+        best, best_d = None, None
+        for f in found:
+            fa, fc = f.get("area_mm2"), f.get("centroid_sketch")
+            if fa is None or not fc or (prof.get("sketch"), f.get("index")) in used:
+                continue
+            if abs(fa - area) > 0.01 * max(area, fa) + 1e-6:
+                continue
+            d = math.hypot(fc[0] - c[0], fc[1] - c[1])
+            if d <= 0.02 * math.sqrt(max(area, fa)) + 1e-4 and (best_d is None or d < best_d):
+                best, best_d = f.get("index"), d
+        if best is None:
+            return None
+        used.add((prof.get("sketch"), best))
+        out.append(best)
+    return out
+
+
+def profiles_param(step, ctx):
+    """Re-find each profile by a point inside it, which survives parameter changes.
+
+    If the profile's own sketch was not translated, the feature cannot be built either: emitting
+    it anyway produces a script that fails halfway, which is worse than one that stops short and
+    says why.
+    """
+    profs = step.get("profiles")
+    # Crosslink 2026-11-15: a text (or anything else the extractor could not read) used as a
+    # profile used to fall through to "all", which extruded the sketch's other regions instead:
+    # the family sign came out as a second plate, 78 % too much volume.
+    if profs and all(p.get("kind") == "text" for p in profs):
+        if len(profs) != 1:
+            raise Skip("several sketch texts in one feature")
+        text_outline(profs[0], step, ctx, ctx["out"])
+        # No profile list at all: the engine then takes every outline and treats a loop inside
+        # another as its hole, which is what keeps the insides of a, e and o open. Naming
+        # "all" fills them (the family sign came out 2.6 % too heavy).
+        return None
+    if step.get("profiles_unmapped"):
+        raise Skip("a profile of this feature could not be read in Fusion")
+    if not profs:
+        return "all"
+    wanted = {p.get("sketch") for p in profs if p.get("sketch")}
+    missing = {w for w in wanted if w and w not in ctx["sketches"]}
+    if missing:
+        raise Skip("needs sketch {}, which was not translated".format(
+            ", ".join(sorted(missing))))
+    if len(wanted) == 1:
+        ctx["use_sketch"] = (ctx.get("sc_sketch") or {}).get(next(iter(wanted)))
+        idx = match_profiles(profs, ctx)
+        if idx:
+            return idx
+    pts = [{"point": q} for q in (profile_point(p, ctx) for p in profs) if q]
+    return pts or "all"
+
+
+def text_outline(prof, step, ctx, out):
+    """Draw a sketch text as the outline curves Fusion made of it, in a sketch of its own.
+
+    The words and the font are in the timeline too, but an outline is the same shape on any
+    machine with any fonts. The text is then geometry, not editable text.
+    """
+    sk = (ctx.get("sketch_recs") or {}).get(prof.get("sketch")) or {}
+    text = next((t for t in sk.get("texts") or [] if t.get("token") == prof.get("text_token")), None)
+    spec = (ctx.get("plane_specs") or {}).get(prof.get("sketch"))
+    if not text or not spec or not text.get("outline"):
+        raise Skip("sketch text has no recorded outline")
+    if text.get("outline_count", 0) > len(text["outline"]):
+        raise Skip("sketch text outline is larger than what was recorded")
+    out.append({"command": "sketch.create", "params": {"plane": spec}})
+    ctx["use_sketch"] = "Sketch{}".format(sum(1 for c in out if c["command"] == "sketch.create"))
+    for c in text["outline"]:
+        t = c.get("type")
+        if t == "Line3D":
+            if math.hypot(c["start"][0] - c["end"][0], c["start"][1] - c["end"][1]) < 1e-7:
+                continue
+            out.append({"command": "sketch.line", "params": {"points": [c["start"][:2], c["end"][:2]]}})
+        elif t == "Arc3D":
+            a, b = (c["start"], c["end"]) if (c.get("normal") or [0, 0, 1])[2] >= 0 else (c["end"], c["start"])
+            out.append({"command": "sketch.arc.center_point", "params": {
+                "center": c["center"][:2], "start": a[:2], "end": b[:2]}})
+        elif t == "Circle3D":
+            out.append({"command": "sketch.circle.center", "params": {
+                "center": c["center"][:2], "radius": c["radius_mm"]}})
+        elif c.get("samples"):
+            pts = [q[:2] for q in c["samples"]]
+            if len(pts) > TEXT_SPLINE_POINTS:
+                stp = (len(pts) - 1) / (TEXT_SPLINE_POINTS - 1.0)
+                pts = [pts[int(round(k * stp))] for k in range(TEXT_SPLINE_POINTS)]
+            out.append({"command": "sketch.spline.fit_point", "params": {"points": pts}})
+        else:
+            raise Skip("sketch text outline holds a {} that is not drawn yet".format(t))

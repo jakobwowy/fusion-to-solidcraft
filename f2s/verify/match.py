@@ -1,0 +1,228 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Pairing Fusion's bodies with the rebuilt ones, and explaining mismatches."""
+
+import re
+import threading
+
+from f2s.config import BODY_VOLUME_FLOOR_MM3, IMPORT_VOLUME_TOL
+from f2s.state import import_lost, vol_offset
+from f2s.verify.session import _cli_json
+
+class Names(dict):
+    """Fusion body name -> rebuilt body name. `matched` counts paired Fusion bodies, which is
+    more than the entries when Fusion has two bodies of one name in one component (a split
+    leaves "Body1" and "Body1"); the name then stands for the one paired last."""
+    matched = 0
+    pairs = None    # per Fusion body, in list order: the rebuilt bodies paired with it, or None
+
+
+def _sv(sb):
+    """A rebuilt body's volume, less the measuring difference noted when it came from Fusion."""
+    v = sb.get("volume_mm3")
+    if v is None:
+        return None
+    return v - (vol_offset.get(threading.get_ident()) or {}).get(sb.get("name"), 0.0)
+
+
+def match_bodies(fusion, built, fresh=()):
+    """Pair Fusion's bodies with the rebuild's by extent and volume. -> ({fusion: built}, ok)
+
+    fresh: names of rebuilt bodies that just came in from Fusion's state file (looser volume)."""
+    names, used = Names(), set()
+    names.pairs = [None] * len(fusion)
+    for fi, fb in enumerate(fusion):
+        bb, vol = fb.get("bbox_mm"), fb.get("volume_mm3")
+        if not bb:
+            continue
+        size = max(max(bb[1][k] - bb[0][k] for k in range(3)), 1e-6)
+        best, best_d = None, None
+        for sb in built:
+            if sb.get("name") in used:
+                continue
+            sbb = sb.get("bbox") or {}
+            if not sbb.get("min"):
+                continue
+            d = max(max(abs(sbb["min"][k] - bb[0][k]), abs(sbb["max"][k] - bb[1][k]))
+                    for k in range(3))
+            sv = _sv(sb)
+            if d > 1e-3 * size + 1e-3:
+                continue
+            # 19 Nov: the two kernels do not measure every body alike (an imported
+            # extruder part: 0.37 % apart; a turntable and an extrusion mount: 0.21 %). With the
+            # same extent and the same number of faces half a percent is allowed; a missing
+            # hole or fillet changes the face count and keeps the strict limit.
+            vtol = 5e-3 if fb.get("faces") and fb.get("faces") == sb.get("faces") else 2e-3
+            if sb.get("name") in fresh:
+                vtol = max(vtol, IMPORT_VOLUME_TOL)
+            if vol and sv is not None and abs(sv - vol) > max(vtol * abs(vol), BODY_VOLUME_FLOOR_MM3):
+                continue
+            if best_d is None or d < best_d:
+                best, best_d = sb.get("name"), d
+        if best:
+            names[fb.get("name")] = best
+            names.matched += 1
+            names.pairs[fi] = [best]
+            used.add(best)
+    # Crosslink 2026-11-16: Fusion's box of a body inside a rotated component is the box of the
+    # turned local box, so it is too large (a fan turned 45 degrees reads 162 mm wide instead
+    # of 115). Such a body is paired by volume and centre of mass, with the rebuilt body's
+    # extent lying inside Fusion's.
+    for fi, fb in enumerate(fusion):
+        if names.pairs[fi] is not None:
+            continue
+        bb, vol, com = fb.get("bbox_mm"), fb.get("volume_mm3"), fb.get("center_of_mass")
+        if not bb or not vol or not com:
+            continue
+        size = max(max(bb[1][k] - bb[0][k] for k in range(3)), 1e-6)
+        tol = 1e-3 * size + 1e-2
+        best, best_d = None, None
+        for sb in built:
+            sbb, sc, sv = sb.get("bbox") or {}, sb.get("center_of_mass"), _sv(sb)
+            if sb.get("name") in used or not sbb.get("min") or not sc or sv is None:
+                continue
+            vt = IMPORT_VOLUME_TOL if sb.get("name") in fresh else 2e-3
+            if abs(sv - vol) > max(vt * abs(vol), BODY_VOLUME_FLOOR_MM3):
+                continue
+            if not all(sbb["min"][k] >= bb[0][k] - tol and sbb["max"][k] <= bb[1][k] + tol
+                       for k in range(3)):
+                continue
+            d = max(abs(sc[k] - com[k]) for k in range(3))
+            # 19 Nov: Fusion's centre of mass is not exact (a lead screw nut turned 45
+            # degrees: 0.21 mm off on a 31 mm box, volume equal to 0.004 %). Volume and extent
+            # are already checked above, so one percent of the size is allowed here.
+            if d <= max(tol, 1e-2 * size) and (best_d is None or d < best_d):
+                best, best_d = sb.get("name"), d
+        if best:
+            names[fb.get("name")] = best
+            names.matched += 1
+            names.pairs[fi] = [best]
+            used.add(best)
+    # Crosslink 2026-11-15: one Fusion body can be several separate lumps (an imported QR code
+    # is 68 modules in one body). A STEP import brings each lump in as a body of its own, so a
+    # Fusion body left without a partner may be a group of rebuilt bodies: those inside its
+    # extent whose volumes add up to its volume.
+    groups = {}
+    if names.matched < len(names):
+        names.matched = len(names)
+    for fi, fb in enumerate(fusion):
+        if names.pairs[fi] is not None:
+            continue
+        bb, vol = fb.get("bbox_mm"), fb.get("volume_mm3")
+        if not bb or not vol:
+            continue
+        size = max(max(bb[1][k] - bb[0][k] for k in range(3)), 1e-6)
+        tol = 1e-3 * size + 1e-3
+        inside = []
+        for sb in built:
+            sbb = sb.get("bbox") or {}
+            if sb.get("name") in used or not sbb.get("min"):
+                continue
+            if all(sbb["min"][k] >= bb[0][k] - tol and sbb["max"][k] <= bb[1][k] + tol
+                   for k in range(3)):
+                inside.append(sb)
+        if len(inside) < 2:
+            continue
+
+        def whole(group):
+            total = sum(sb.get("volume_mm3") or 0 for sb in group)
+            lo = [min(sb["bbox"]["min"][k] for sb in group) for k in range(3)]
+            hi = [max(sb["bbox"]["max"][k] for sb in group) for k in range(3)]
+            return (all(abs(lo[k] - bb[0][k]) <= tol and abs(hi[k] - bb[1][k]) <= tol
+                        for k in range(3))
+                    and abs(total - vol) <= max(2e-3 * abs(vol), BODY_VOLUME_FLOOR_MM3))
+
+        fits = whole(inside)
+        if not fits and len(inside) <= 12:
+            # Crosslink 2026-11-16: lumps of a neighbouring body can lie inside this body's
+            # extent as well (two mirrored halves overlap); look for the lumps that make it up.
+            import itertools
+            for n in range(len(inside) - 1, 1, -1):
+                hit = next((g for g in itertools.combinations(inside, n) if whole(g)), None)
+                if hit:
+                    inside, fits = list(hit), True
+                    break
+        if fits:
+            members = [sb.get("name") for sb in inside]
+            names[fb.get("name")] = members[0]
+            names.matched += 1
+            names.pairs[fi] = members
+            groups[fb.get("name")] = members
+            used.update(members)
+    ok = names.matched == len(fusion) and len(used) == len(built)
+    return names, ok, groups
+
+
+def explain_mismatch(fusion, built, names, groups):
+    """Why the bodies do not pair up, in a few words per body (for the coverage report)."""
+    # Crosslink 2026-11-16: by `pairs`, not by name: an imported assembly has "Body1" in every
+    # component, and counting names made 130 paired bodies of a board look unpaired.
+    pairs = getattr(names, "pairs", None) or [None] * len(fusion)
+    used = {b for pr in pairs if pr for b in pr}
+    left = [b for b in built if b.get("name") not in used and (b.get("bbox") or {}).get("min")]
+    out = []
+    for fi, fb in enumerate(fusion):
+        if pairs[fi] or not fb.get("bbox_mm"):
+            continue
+        if fb.get("solid") is False and not left:
+            out.append("{} ({}): surface body, not in what the STEP import brought in".format(
+                fb.get("name"), fb.get("component")))
+            if len(out) >= 3:
+                break
+            continue
+        bb, vol = fb["bbox_mm"], fb.get("volume_mm3") or 0.0
+        best = None
+        for sb in left:
+            d = max(max(abs(sb["bbox"]["min"][k] - bb[0][k]), abs(sb["bbox"]["max"][k] - bb[1][k]))
+                    for k in range(3))
+            if best is None or d < best[0]:
+                best = (d, sb)
+        if best is None:
+            out.append("{}: no rebuilt body left for it".format(fb.get("name")))
+        else:
+            sv = best[1].get("volume_mm3") or 0.0
+            out.append("{}: nearest is {}, extent off by {:.3f} mm, volume {:.3f} vs {:.3f} mm3 ({:+.2f} %)".format(
+                fb.get("name"), best[1].get("name"), best[0], sv, vol,
+                (sv - vol) / vol * 100.0 if vol else 0.0))
+        if len(out) >= 3:
+            break
+    extra = len(built) - len(used)
+    if extra > 0 and len(out) < 3:
+        out.append("{} rebuilt bodies have no Fusion partner".format(extra))
+    return out
+
+
+def _sig(b):
+    return (b.get("faces"), round(b.get("volume_mm3") or 0.0, 4), round(b.get("area_mm2") or 0.0, 4),
+            tuple(round(v, 5) for c in (b.get("bbox_mm") or []) for v in c))
+_IMPORT_LOSS = re.compile(r"^solid '(.*)': (?:not imported|left out):")
+
+
+def _import_losses(cli, cmds):
+    """Names of the solids SolidCraft leaves out when it inserts these files. -> set or None"""
+    res, err = _cli_json(cli, ["run", "--results", "--allow-errors"], cmds)
+    if err or not isinstance(res, list):
+        return None
+    lost = set()
+    for r in res:
+        if not isinstance(r, dict):
+            continue
+        for w in r.get("warnings") or []:
+            m = _IMPORT_LOSS.match(w if isinstance(w, str) else "")
+            if m:
+                lost.add(m.group(1))
+    return lost
+
+
+def _without_lost(bodies):
+    """Fusion's bodies less those SolidCraft could not import earlier (one per entry)."""
+    lost = list(import_lost.get(threading.get_ident()) or [])
+    if not lost or not isinstance(bodies, list):
+        return bodies
+    out = []
+    for b in bodies:
+        key = (b.get("name"), _sig(b))
+        if key in lost:
+            lost.remove(key)
+        else:
+            out.append(b)
+    return out

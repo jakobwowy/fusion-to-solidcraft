@@ -1,0 +1,148 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Fillet, chamfer, shell, draft, offset faces."""
+
+from f2s.errors import Skip
+from f2s.model.values import expr
+
+def _sets_of(step, size_keys):
+    """One record per edge set. A single Fusion fillet can round groups to different radii, so
+    each set becomes its own command rather than being flattened to one size."""
+    sets = step.get("edge_sets")
+    if sets:
+        return [(s["edge_points"], next((expr(s.get(k)) for k in size_keys if s.get(k)), None))
+                for s in sets if s.get("edge_points")]
+    pts = step.get("edge_points")
+    if pts:
+        return [(pts, next((expr(step.get(k)) for k in size_keys if step.get(k)), None))]
+    return []
+
+
+def _only_body(step, ctx):
+    """The rebuild's name of the one body a feature works on, or None.
+
+    Crosslink 2026-11-15 (evening): where two bodies touch, a point on an edge lies on edges of
+    both and SolidCraft asks which body is meant. Fusion recorded the bodies the feature
+    touched; when that is exactly one, has one name of its own and one counterpart, name it.
+    """
+    x = step.get("x") or {}
+    bs = x.get("bodies") or []
+    if x.get("body_count") != 1 or len(bs) != 1:
+        return None
+    name = bs[0].get("name")
+    if sum(1 for b in ctx.get("fusion_bodies") or [] if b.get("name") == name) != 1:
+        return None
+    if name in (ctx.get("groups") or {}):
+        return None
+    return (ctx.get("names") or {}).get(name)
+
+
+def emit_fillet(step, out, ctx):
+    sets = _sets_of(step, ("radius",))
+    if not sets:
+        raise Skip("no edge geometry captured ({} edges referenced)".format(
+            step.get("edge_count", "?")))
+    made = 0
+    for pts, size in sets:
+        size = size or expr(step.get("radius"))
+        if not size:
+            continue
+        params = {"edges": pts, "radius": size}
+        if _only_body(step, ctx):
+            params["body"] = _only_body(step, ctx)
+        out.append({"command": "solid.fillet", "params": params})
+        made += 1
+    if not made:
+        raise Skip("no radius expression on any edge set")
+    return {"edge_sets": made, "edges": sum(len(p) for p, _ in sets)}
+
+
+def emit_chamfer(step, out, ctx):
+    sets = _sets_of(step, ("distance", "radius"))
+    if not sets:
+        raise Skip("no edge geometry captured ({} edges referenced)".format(
+            step.get("edge_count", "?")))
+    made = 0
+    for pts, size in sets:
+        size = size or expr(step.get("distance")) or expr(step.get("radius"))
+        if not size:
+            continue
+        params = {"edges": pts, "distance": size}
+        if _only_body(step, ctx):
+            params["body"] = _only_body(step, ctx)
+        out.append({"command": "solid.chamfer", "params": params})
+        made += 1
+    if not made:
+        raise Skip("no chamfer distance on any edge set")
+    return {"edge_sets": made, "edges": sum(len(p) for p, _ in sets)}
+
+
+def _opened_faces(step, ctx):
+    """Where a shell was opened, worked out from the cavity it left.
+
+    Crosslink 2026-11-15. The faces a shell removes are gone after the step and were not read
+    before it, so the recorded points lie on the new inner walls (the engine: "no face at").
+    The cavity's box reaches the body's own box exactly on the opened sides; a point in the
+    middle of each such side lies on the removed face for the box-like bodies this covers. The
+    lockstep check after the step catches the cases where it does not.
+    """
+    x = step.get("x") or {}
+    inner = [f.get("bbox_mm") for f in x.get("faces") or [] if f.get("bbox_mm")]
+    bodies = x.get("bodies") or []
+    if not inner or len(bodies) != 1 or not bodies[0].get("bbox_mm") or \
+            len(inner) != x.get("face_count"):
+        return None
+    lo = [min(b[0][k] for b in inner) for k in range(3)]
+    hi = [max(b[1][k] for b in inner) for k in range(3)]
+    blo, bhi = bodies[0]["bbox_mm"]
+    mid = [(lo[k] + hi[k]) / 2.0 for k in range(3)]
+    pts = []
+    for k in range(3):
+        for edge, body_edge in ((lo[k], blo[k]), (hi[k], bhi[k])):
+            if abs(edge - body_edge) < 1e-6:
+                q = list(mid)
+                q[k] = body_edge
+                pts.append([round(v, 9) for v in q])
+    return pts or None
+
+
+def emit_shell(step, out, ctx):
+    pts = _opened_faces(step, ctx) or step.get("face_points") or []
+    t = expr(step.get("thickness"))
+    if not t:
+        raise Skip("no thickness expression")
+    out.append({"command": "solid.shell", "params": {"faces": pts, "thickness": t,
+                                                     "direction": "inside"}})
+    return {"faces": len(pts)}
+
+
+def emit_draft(step, out, ctx):
+    pts = step.get("face_points")
+    if not pts:
+        raise Skip("no face geometry captured")
+    a = expr(step.get("angle"))
+    if not a:
+        raise Skip("no draft angle expression")
+    out.append({"command": "solid.draft",
+                "params": {"faces": pts, "angle": a, "neutral": "XY"}})
+    return {"faces": len(pts)}
+
+
+def emit_offset_faces(step, out, ctx):
+    pts = step.get("face_points")
+    # Crosslink 2026-11-15: prefer the faces read before the step. The older points lie on the
+    # faces after they moved, where the rebuild has nothing yet.
+    ins = ((step.get("x") or {}).get("inputs") or {}).get("inputFaces")
+    if isinstance(ins, dict) and ins.get("_") == "list" and ins.get("items") and \
+            ins.get("count") == len(ins["items"]):
+        before = [it["face"].get("point") for it in ins["items"]
+                  if isinstance(it, dict) and it.get("_") == "face"]
+        if len(before) == len(ins["items"]) and all(before):
+            pts = before
+    if not pts:
+        raise Skip("no face geometry captured ({} faces referenced)".format(
+            step.get("face_count", "?")))
+    d = expr(step.get("distance"))
+    if not d:
+        raise Skip("no offset distance expression")
+    out.append({"command": "solid.offset_face", "params": {"faces": pts, "distance": d}})
+    return {"faces": len(pts)}

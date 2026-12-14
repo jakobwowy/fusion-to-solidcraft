@@ -1,0 +1,152 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Components, carried and untyped steps, steps taken from Fusion's states."""
+
+import os
+
+from f2s.errors import Skip
+
+def emit_occurrence(step, out, ctx):
+    """Crosslink 2026-11-15 (evening): a component placed in the design.
+
+    A new, empty component becomes a SolidCraft component of the same name. The features that
+    follow are still built in the design's own space (Fusion's timeline does not say which
+    component a feature belongs to, and all recorded geometry is in world coordinates); at the
+    end of the script the bodies are moved into the components Fusion had them in.
+    A component that arrives with bodies (pasted, inserted or linked from another design) has
+    no recipe in this timeline and no exported state yet.
+    """
+    comp = step.get("component")
+    if not comp:
+        raise Skip("component has no recorded name")
+    after, before = step.get("bodies_after"), ctx.get("fusion_bodies") or []
+    if isinstance(after, list):
+        solid = [b for b in after if b.get("solid") is not False]
+        if len(solid) != len(before):
+            raise Skip("component arrives with {} bodies and no recipe for them{}".format(
+                len(solid) - len(before), " (linked design)" if step.get("referenced") else ""))
+    elif step.get("bodies") or step.get("referenced"):
+        raise Skip("component arrives with bodies and no recipe for them")
+    made = ctx.setdefault("components", set())
+    if comp in made:
+        return {"carried": True}
+    out.append({"command": "component.create", "params": {"name": comp, "activate": False}})
+    made.add(comp)
+    return {"component": comp}
+
+
+def _import_name(step, k=0):
+    """A name of its own for the component an import makes. Left alone it is named after the
+    file's product, which is the design or one of its components: several imports then share a
+    name with each other and with the components the script creates (Skadis Tray: "ambiguous
+    component", 7 matches)."""
+    return "{} (Fusion state, step {}{})".format(step.get("name") or "import", step.get("index"),
+                                                  "" if not k else ", part {}".format(k + 1))
+
+
+def state_files(st, src_dir):
+    """The STEP files that hold a recorded state: the export itself, unless Fusion left every
+    body out of it (one design: 14 of 14, the file is an empty shell), and the file with the
+    bodies written from their copies."""
+    paths = []
+    main = os.path.join(src_dir or "", st.get("file") or "")
+    all_missing = st.get("missing") and len(st["missing"]) >= len(st.get("bodies") or [])
+    if st.get("file") and os.path.exists(main) and not all_missing:
+        paths.append(main)
+    extra = os.path.join(src_dir or "", st.get("extra_file") or "")
+    if st.get("extra_file") and os.path.exists(extra):
+        paths.append(extra)
+    return paths
+
+
+def emit_state_step(step, out, ctx):
+    """Crosslink 2026-11-15: bodies that came into Fusion from outside (base feature, derive).
+
+    There is no recipe for them, so the extractor (schema 19) wrote the model as it stood right
+    after the step as a STEP file. As the first modelling step that file is the imported bodies
+    and nothing else, and it goes in as SolidCraft's Import base feature. Later in a timeline
+    the file also holds everything built before it, and inserting it would double those bodies.
+    """
+    st = step.get("state_step") or {}
+    if not st.get("file"):
+        raise Skip("no exported state for this imported body ({})".format(
+            st.get("error") or "extracted before schema 19"))
+    path = os.path.join(ctx.get("src_dir") or "", st["file"])
+    if not os.path.exists(path):
+        raise Skip("exported state file {} is missing".format(st["file"]))
+    detail = {"state_step": st["file"]}
+    if ctx.get("fusion_bodies") and st.get("scope") not in ("feature", "changed"):
+        # The file holds the whole model, not only the import (schema 19 files, and derive
+        # steps, which do not name their bodies). With the engine at hand the doubles are
+        # taken out again right after the insert; without it the step cannot be trusted.
+        if not ctx.get("cli"):
+            raise Skip("imported body arrives after other bodies; the exported state holds those too")
+        detail["drop_doubles"] = True
+    # Schema 22: bodies Fusion left out of that file are in a second one, written from copies.
+    for k, one in enumerate(state_files(st, ctx.get("src_dir"))):
+        out.append({"command": "file.insert_step", "params": {
+            "path": one, "name": _import_name(step, k)}})
+    if st.get("extra_file"):
+        detail["extra_file"] = st["extra_file"]
+    return detail
+
+
+def stl_extent(path):
+    """Largest extent of an STL's bounding box in the file's own units, or None."""
+    import struct
+    try:
+        size = os.path.getsize(path)
+        lo, hi = [float("inf")] * 3, [float("-inf")] * 3
+        with open(path, "rb") as fh:
+            head = fh.read(84)
+            n = struct.unpack("<I", head[80:84])[0] if len(head) == 84 else 0
+            if len(head) == 84 and size == 84 + n * 50 and n:
+                for _ in range(n):
+                    rec = fh.read(50)
+                    v = struct.unpack("<12f", rec[:48])
+                    for q in (v[3:6], v[6:9], v[9:12]):
+                        for k in range(3):
+                            lo[k] = min(lo[k], q[k])
+                            hi[k] = max(hi[k], q[k])
+            else:
+                fh.seek(0)
+                for line in fh.read().decode("ascii", "replace").splitlines():
+                    w = line.split()
+                    if len(w) == 4 and w[0] == "vertex":
+                        for k in range(3):
+                            lo[k] = min(lo[k], float(w[k + 1]))
+                            hi[k] = max(hi[k], float(w[k + 1]))
+        ext = max(hi[k] - lo[k] for k in range(3))
+        return ext if ext == ext and ext not in (float("inf"), float("-inf")) else None
+    except Exception:
+        return None
+
+
+def emit_untyped(step, out, ctx):
+    """A step Fusion's API gives no type ("Feature"). A mesh import (schema 22 writes the mesh
+    as a file) goes in as a mesh body; anything else has nothing to translate from."""
+    files = [m for m in step.get("mesh_files") or [] if m.get("file")]
+    if not files:
+        raise Skip("no mapping for Feature yet")
+    for m in files:
+        path = os.path.join(ctx.get("src_dir") or "", m["file"])
+        if not os.path.exists(path):
+            raise Skip("mesh file {} is missing".format(m["file"]))
+        params = {"path": path}
+        want = m.get("extent_mm")
+        got = stl_extent(path) if path.lower().endswith(".stl") else None
+        if want and got:
+            # which unit the file is written in: the one that gives the mesh its size in Fusion
+            unit = min((("mm", 1.0), ("cm", 10.0), ("m", 1000.0), ("in", 25.4)),
+                       key=lambda u: abs(got * u[1] - want))
+            if abs(got * unit[1] - want) > 0.01 * want + 0.01:
+                raise Skip("mesh file {} does not have the size the mesh had in Fusion".format(m["file"]))
+            params["units"] = unit[0]
+        out.append({"command": "file.insert_mesh", "params": params})
+    return {"meshes": len(files)}
+
+
+def emit_carried(step, out, ctx):
+    """Construction planes, axes and points: no command of their own. The features that use
+    them (sketches, mirrors, splits) carry the geometry itself, so the model is the same; what
+    is lost is the named object to edit. Reported as `carried`, not as translated."""
+    return {"carried": True}

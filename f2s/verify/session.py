@@ -1,0 +1,290 @@
+# SPDX-License-Identifier: Apache-2.0
+"""The SolidCraft engine: one-off CLI calls and the long-lived session."""
+
+import json
+import os
+import subprocess
+import threading
+
+from f2s import config
+from f2s.config import QUIET_COMMANDS, READ_ONLY
+from f2s.state import lockstep_sessions, lockstep_stats, lockstep_timeline
+
+def _cli_json(cli, args, cmds):
+    """Run the CLI on a script. -> (parsed JSON, None) or (None, error)"""
+    import tempfile
+    fd, tmp = tempfile.mkstemp(suffix=".json")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump({"commands": cmds}, fh)
+        p = subprocess.run([cli, args[0], tmp] + list(args[1:]), capture_output=True, text=True, encoding="utf-8", errors="replace",
+                           timeout=config.LOCKSTEP_TIMEOUT_S, cwd=os.path.dirname(cli) or None)
+        txt = (p.stdout or "").strip()
+        if not txt[:1] in ("{", "["):
+            err = (p.stderr or p.stdout or "no output").strip().splitlines()
+            return None, (err[0] if err else "no output")[:300]
+        return json.loads(txt), None
+    except subprocess.TimeoutExpired:
+        return None, "timeout"
+    except Exception as e:
+        return None, "{}: {}".format(type(e).__name__, e)
+    finally:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+
+
+class Session(object):
+    """Crosslink 2026-11-16 (evening): one open SolidCraft design per translation thread.
+
+    `solidcraft-cli eval` builds the whole script from nothing at every check and measures every
+    body: 47 s for an assembly of 2,400 bodies, 35 s even when only the changed bodies are
+    measured, at each of 55 steps. SolidCraft's headless session (`solidcraft-cli mcp
+    --headless`) keeps the design open instead: a check applies only the commands that are new,
+    takes back with undo the ones the script no longer has, and measures the bodies the engine
+    says those commands created or changed. A step then costs milliseconds.
+
+    What is kept: the commands applied, the design's fingerprint after each (timeline, body and
+    sketch names), how many undo steps each took, and the last measurement of every body. If
+    undo does not lead back to the recorded fingerprint, the session starts a new design and
+    applies the script again. The finished script is still built from nothing by `run --save`
+    and measured in full by `verify`, so the session only speeds up the steps in between.
+    """
+
+    def __init__(self, cli):
+        self.cli = cli
+        self.proc = subprocess.Popen([cli, "mcp", "--headless", "--allow-any-path"], stdin=subprocess.PIPE,
+                                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                     cwd=os.path.dirname(cli) or None)
+        self.buf, self.rid = b"", 0
+        # Windows' select() takes sockets only: on a pipe it fails with "OSError: [WinError 10093]
+        # Either the application has not called WSAStartup", so every check fell back to `eval`.
+        # There a thread reads the pipe into a queue and rpc() waits on the queue instead.
+        self.chunks = None
+        if os.name == "nt":
+            import queue
+            self.chunks = queue.Queue()
+            threading.Thread(target=self._pump, daemon=True).start()
+        self.rpc("initialize", {"protocolVersion": "2024-11-05", "capabilities": {},
+                                "clientInfo": {"name": "crosslink-translator", "version": "1"}})
+        self.proc.stdin.write(json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}).encode() + b"\n")
+        self.proc.stdin.flush()
+        self.fresh()
+
+    def fresh(self):
+        self.applied, self.undos, self.touched = [], [], []
+        self.cache, self.stale, self.all_stale = {}, set(), False
+        self.fps = [None]
+        self.fps[0] = self.fingerprint()[0]
+
+    def close(self):
+        try:
+            self.proc.kill()
+            self.proc.wait(timeout=10)
+        except Exception:
+            pass
+
+    def _pump(self):
+        """Windows only: move the session's output into self.chunks; b"" when it ends."""
+        fd = self.proc.stdout.fileno()
+        while True:
+            try:
+                chunk = os.read(fd, 1 << 20)
+            except OSError:
+                chunk = b""
+            self.chunks.put(chunk)
+            if not chunk:
+                return
+
+    def _read(self, fd, left):
+        """The next output of the session, waiting at most `left` seconds. -> bytes (b"" at its end)"""
+        if self.chunks is not None:
+            import queue
+            try:
+                return self.chunks.get(timeout=left)
+            except queue.Empty:
+                raise TimeoutError("timeout")
+        import select
+        if not select.select([fd], [], [], left)[0]:
+            raise TimeoutError("timeout")
+        return os.read(fd, 1 << 20)
+
+    def rpc(self, method, params, timeout=None):
+        import time
+        timeout = timeout or config.LOCKSTEP_TIMEOUT_S   # read at call time: --verify-timeout changes it
+        self.rid += 1
+        self.proc.stdin.write(json.dumps({"jsonrpc": "2.0", "id": self.rid, "method": method,
+                                          "params": params}).encode("utf-8") + b"\n")
+        self.proc.stdin.flush()
+        end, fd = time.time() + timeout, self.proc.stdout.fileno()
+        while True:
+            while b"\n" in self.buf:
+                line, self.buf = self.buf.split(b"\n", 1)
+                if not line.strip():
+                    continue
+                msg = json.loads(line.decode("utf-8"))
+                if msg.get("id") == self.rid:
+                    return msg
+            left = end - time.time()
+            if left <= 0:
+                raise TimeoutError("timeout")
+            chunk = self._read(fd, left)
+            if not chunk:
+                raise RuntimeError("the SolidCraft session ended")
+            self.buf += chunk
+
+    def call(self, tool, args):
+        """-> (result, None) or (None, the engine's error text)"""
+        msg = self.rpc("tools/call", {"name": tool, "arguments": args})
+        if "error" in msg:
+            return None, str((msg["error"] or {}).get("message"))
+        res = msg.get("result") or {}
+        text = "".join(c.get("text") or "" for c in res.get("content") or [])
+        if res.get("isError"):
+            return None, text
+        try:
+            return json.loads(text), None
+        except ValueError:
+            return {"text": text}, None
+
+    def ex(self, command, params=None):
+        return self.call("execute", {"command": command, "params": params or {}})
+
+    def fingerprint(self):
+        doc, err = self.ex("document.inspect", {"bodies": "names", "timeline": "summary"})
+        if err:
+            raise RuntimeError("document.inspect: " + err)
+        fp = (tuple((t.get("id"), t.get("name")) for t in doc.get("timeline") or []),
+              tuple(doc.get("bodies") or []),
+              tuple(sk.get("name") if isinstance(sk, dict) else sk for sk in doc.get("sketches") or []),
+              doc.get("active_sketch") if not isinstance(doc.get("active_sketch"), dict)
+              else doc["active_sketch"].get("name"), len(doc.get("params") or []))
+        return fp, doc.get("undo") or 0
+
+    def touch(self, i):
+        t = self.touched[i]
+        if t is None:
+            self.all_stale = True
+        else:
+            self.stale |= t
+
+    def back_to(self, k):
+        """Undo down to the first k commands. -> True, or False when undo did not get there"""
+        steps = 0
+        for i in range(len(self.applied) - 1, k - 1, -1):
+            if self.undos[i] is None:
+                return False
+            steps += self.undos[i]
+            self.touch(i)
+        for _ in range(steps):
+            _r, err = self.call("undo", {})
+            if err:
+                return False
+        if self.fingerprint()[0] != self.fps[k]:
+            return False
+        del self.applied[k:], self.undos[k:], self.touched[k:], self.fps[k + 1:]
+        return True
+
+    def apply(self, c):
+        """One more command. -> None or the error, worded as the CLI words a script's"""
+        name = c.get("command") or ""
+        before = self.fingerprint()
+        res, err = self.ex(name, c.get("params") or {})
+        if err:
+            if self.fingerprint()[0] != before[0]:
+                raise RuntimeError("a refused command left something behind")
+            return "error: step {} ({}): {}".format(len(self.applied) + 1, name, err)
+        after = self.fingerprint()
+        if name.startswith(READ_ONLY):
+            n, t = 0, set()
+        else:
+            n = after[1] - before[1]
+            if n < 1:
+                # the undo history is full (it holds 200 steps) or the count did not move
+                n = 1 if after[1] >= 200 else (0 if after[0] == before[0] else None)
+            res = res if isinstance(res, dict) else {}
+            if name == "body.rename":
+                t = {(c.get("params") or {}).get("body"), (c.get("params") or {}).get("name")}
+            elif any(k in res for k in ("created_bodies", "changed_bodies", "removed_bodies")):
+                t = set(res.get("created_bodies") or []) | set(res.get("changed_bodies") or []) \
+                    | set(res.get("removed_bodies") or [])
+            elif name.startswith(QUIET_COMMANDS):
+                t = set()
+            else:
+                t = None          # not known what it changed: measure everything
+        self.applied.append(c)
+        self.undos.append(n)
+        self.touched.append(t)
+        self.fps.append(after[0])
+        self.touch(len(self.applied) - 1)
+        return None
+
+    def build(self, cmds):
+        """Bring the open design to this script and measure. -> (bodies, timeline, None) or (None, None, error)"""
+        k = 0
+        while k < len(self.applied) and k < len(cmds) and self.applied[k] == cmds[k]:
+            k += 1
+        if k < len(self.applied) and not self.back_to(k):
+            _r, err = self.call("new_design", {})
+            if err:
+                raise RuntimeError("new_design: " + err)
+            self.fresh()
+        for c in cmds[len(self.applied):]:
+            err = self.apply(c)
+            if err:
+                return None, None, err
+        got, err = self.ex("inspect.measure", {"names_only": True})
+        if err:
+            raise RuntimeError("inspect.measure: " + err)
+        world = got.get("bodies") or []
+        names = [b.get("name") for b in world]
+        if len(set(names)) != len(names):
+            raise RuntimeError("two bodies of one name")
+        if self.all_stale:
+            self.cache = {}
+        need = [b["name"] for b in world if b["name"] not in self.cache or b["name"] in self.stale
+                or b.get("definition") in self.stale]
+        for i in range(0, len(need), 400):
+            got, err = self.ex("inspect.measure", {"bodies": need[i:i + 400]})
+            if err:
+                raise RuntimeError("inspect.measure: " + err)
+            for b in got.get("bodies") or []:
+                self.cache[b.get("name")] = b
+        if any(nm not in self.cache for nm in names):
+            raise RuntimeError("a body was not measured")
+        self.cache = {nm: self.cache[nm] for nm in names}
+        self.stale, self.all_stale = set(), False
+        doc, err = self.ex("document.inspect", {"bodies": False})
+        if err:
+            raise RuntimeError("document.inspect: " + err)
+        st = lockstep_stats.setdefault(threading.get_ident(), {})
+        st["session"] = st.get("session", 0) + 1
+        st["measured"] = st.get("measured", 0) + len(need)
+        return [self.cache[nm] for nm in names], doc.get("timeline") or [], None
+
+
+def end_session():
+    s = lockstep_sessions.pop(threading.get_ident(), None)
+    if s:
+        s.close()
+
+
+def _lockstep_session(cli, cmds):
+    """-> (bodies, None), (None, error), or None when the session could not do it"""
+    tid = threading.get_ident()
+    try:
+        s = lockstep_sessions.get(tid)
+        if s is None:
+            s = lockstep_sessions[tid] = Session(cli)
+        bodies, tl, err = s.build(cmds)
+        if err:
+            return None, err.splitlines()[0][:300] if err.strip() else "no output"
+        lockstep_timeline[tid] = tl
+        return [b for b in bodies if b.get("measured_by") != "mesh"], None
+    except Exception as e:
+        end_session()
+        st = lockstep_stats.setdefault(tid, {})
+        st["session_failed"] = st.get("session_failed", 0) + 1
+        st["session_error"] = "{}: {}".format(type(e).__name__, e)[:200]
+        return None

@@ -161,6 +161,10 @@ Which designs are read:
 - Loft through sketch profiles (`solid.loft`), each section's profiles found again by area and centroid; rails,
   centre lines, face or point sections and end conditions other than free are reported as not translated.
 - A design imported whole (no history) counts as matching when its import matches Fusion's bodies.
+- A translated step that changed no solid body in Fusion (a join beside the body, a feature Fusion could not compute)
+  is left out when the rebuild without it pairs with Fusion's bodies; built anyway, every later step compared
+  against the wrong body.
+- Canvas (a reference image) and Snapshot (a saved position) are carried: they hold no geometry.
 
 ## Documentation
 

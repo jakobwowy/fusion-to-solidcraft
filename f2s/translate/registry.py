@@ -50,4 +50,7 @@ HANDLERS = {
     "ConstructionPlane": emit_carried,
     "ConstructionAxis": emit_carried,
     "ConstructionPoint": emit_carried,
+    # no geometry: a reference image, a saved position of the assembly
+    "Canvas": emit_carried,
+    "Snapshot": emit_carried,
 }

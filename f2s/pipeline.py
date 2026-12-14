@@ -240,6 +240,53 @@ def _retry_edges(cli, cmds, mark, built, err, rec):
     return built, None
 
 
+def _drop_if_no_effect_in_fusion(step, cmds, mark, ctx, cli, rec):
+    """Leave out a translated step that changed no solid body in Fusion. -> True if left out
+
+    A feature Fusion could not compute (a join beside the body, a sick feature kept in the
+    timeline) leaves the bodies as they were; built here it adds material and every later step
+    compares against the wrong body. When Fusion says the step changed nothing and the rebuild
+    without it pairs with Fusion's bodies, its commands go.
+    """
+    st = step.get("state_step") or {}
+    after = step.get("bodies_after")
+    if not (
+        rec.get("status") == "translated"
+        and rec.get("lockstep")
+        and not rec["lockstep"]["ok"]
+        and st.get("unchanged")
+        and isinstance(after, list)
+        and len(cmds) > mark
+    ):
+        return False
+    trial = cmds[:mark]
+    built, err = lockstep(cli, trial)
+    if err or built is None:
+        return False
+    solid = _without_lost([b for b in after if b.get("solid") is not False])
+    names, ok, groups = match_bodies(solid, built)
+    if not ok:
+        return False
+    before = rec["lockstep"]
+    del cmds[mark:]
+    ctx.update(built=built, names=names, groups=groups)
+    rec.update(
+        status="frozen",
+        frozen_because="changes no solid body in Fusion, but did here",
+        frozen_file=None,
+        left_out="changes no solid body",
+        commands=0,
+        lockstep_before_freeze=before,
+        lockstep={
+            "fusion_bodies": len(solid),
+            "built_bodies": len(built),
+            "matched": names.matched,
+            "ok": True,
+        },
+    )
+    return True
+
+
 def translate(doc, with_constraints=False, cli=None):
     """Timeline document -> (command script, coverage report)."""
     # before the renaming below, which leaves `final_bodies` as they are
@@ -452,7 +499,9 @@ def translate(doc, with_constraints=False, cli=None):
             or (rec.get("lockstep") and not rec["lockstep"]["ok"])
         ):
             before_freeze = rec.get("lockstep")
-            if use_frozen_state(step, cmds, mark, ctx, cli, rec):
+            if _drop_if_no_effect_in_fusion(step, cmds, mark, ctx, cli, rec):
+                checked_now = True
+            elif use_frozen_state(step, cmds, mark, ctx, cli, rec):
                 checked_now = True
                 # what the rebuilt step got wrong, before Fusion's state replaced it
                 if before_freeze and before_freeze is not rec.get("lockstep"):

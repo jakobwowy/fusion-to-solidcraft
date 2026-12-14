@@ -31,14 +31,14 @@ def use_frozen_state(step, cmds, mark, ctx, cli, rec):
     ):
         # Fusion says the step changed no solid body (a sketch, a position, a face moved by
         # nothing): there is no state to take over. If the rebuild still pairs with Fusion's
-        # bodies, the step is left out and counted with the frozen ones.
+        # bodies, the step is left out: status "no-effect", the rebuild is as Fusion's and stays
+        # editable, nothing of Fusion's geometry is taken over.
         solid = _without_lost([b for b in after if b.get("solid") is not False])
         names0, ok0, groups0 = match_bodies(solid, ctx["built"])
         if ok0:
             rec.update(
-                status="frozen",
-                frozen_because=rec.pop("reason", None),
-                frozen_file=None,
+                status="no-effect",
+                not_translated_because=rec.pop("reason", None),
                 left_out="changes no solid body",
             )
             return True

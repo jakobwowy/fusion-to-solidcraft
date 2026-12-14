@@ -168,6 +168,10 @@ Which designs are read:
   is left out when the rebuild without it pairs with Fusion's bodies; built anyway, every later step compared
   against the wrong body.
 - Canvas (a reference image) and Snapshot (a saved position) are carried: they hold no geometry.
+- A step that changed no solid body in Fusion and is left out gets its own status `no-effect` (and
+  `steps_no_effect` in the report) instead of being counted as frozen: nothing of Fusion's geometry is taken over,
+  the rebuild stays editable, so it counts as rebuilt. In the corpus 13 of 33 "frozen" steps were of this kind
+  (Y-Gantry-Plate's two splits and move, which split and moved nothing in Fusion, among them).
 - Engine answers are kept in a disk cache (`f2s/verify/cache.py`, `~/.cache/f2s-engine`, off with `--no-cache` or
   `F2S_CACHE=0`): step checks, frozen-state imports, face attachment probes, the final build and the saved `.sc`.
   The key is the commands with every file path replaced by the file's content hash, plus the CLI build; timeouts

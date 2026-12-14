@@ -271,10 +271,8 @@ def _drop_if_no_effect_in_fusion(step, cmds, mark, ctx, cli, rec):
     del cmds[mark:]
     ctx.update(built=built, names=names, groups=groups)
     rec.update(
-        status="frozen",
-        frozen_because="changes no solid body in Fusion, but did here",
-        frozen_file=None,
-        left_out="changes no solid body",
+        status="no-effect",
+        left_out="changes no solid body in Fusion, but did here",
         commands=0,
         lockstep_before_freeze=before,
         lockstep={
@@ -537,8 +535,10 @@ def translate(doc, with_constraints=False, cli=None):
             else:
                 rolled["error"] = (err or "no output")[:200]
 
-    done = sum(1 for s in steps if s["status"] in ("translated", "carried"))
+    # A step Fusion computed to nothing ("no-effect") is rebuilt faithfully by leaving it out.
+    done = sum(1 for s in steps if s["status"] in ("translated", "carried", "no-effect"))
     frozen = sum(1 for s in steps if s["status"] == "frozen")
+    no_effect = sum(1 for s in steps if s["status"] == "no-effect")
     checked = [s["lockstep"]["ok"] for s in steps if s.get("lockstep")]
     report = {
         "lockstep_steps": len(checked),
@@ -554,6 +554,7 @@ def translate(doc, with_constraints=False, cli=None):
         "steps_total": len(steps),
         "steps_translated": done,
         "steps_frozen": frozen,
+        "steps_no_effect": no_effect,
         "coverage": round(done / len(steps), 4) if steps else 0.0,
         "commands": len(cmds),
         "substituted_model_params": substituted,

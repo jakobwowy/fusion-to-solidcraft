@@ -261,10 +261,46 @@ def case_hole_to_face():
     return doc, vol, 5
 
 
+def case_marker_after_suppressed():
+    """A design saved with its timeline marker rolled back, and a suppressed step before it.
+
+    The rebuild rolls its own marker to the same step. A skipped step must still count, or the
+    marker lands one step too late and the boss after it is built as well.
+    (Marker 4: Sketch1 to Sketch2 stay, Extrude2 onwards is rolled back.)
+    """
+    S, T, B, H = 40.0, 10.0, 10.0, 5.0
+    top = {"name": "Plane1", "kind": "ConstructionPlane"}
+    frame = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, T / 10.0, 0.0, 0.0, 0.0, 1.0]
+    sk2 = sketch_rect(B, B, name="Sketch2", x0=5.0, y0=5.0)
+    sk3 = sketch_rect(B, B, name="Sketch3", x0=25.0, y0=25.0)
+    for sk in (sk2, sk3):
+        sk["plane"], sk["transform"] = dict(top), list(frame)
+    doc = design("MarkerAfterSuppressed", [], [
+        {"index": 0, "name": "Sketch1", "entity": "Sketch", "suppressed": False,
+         "sketch": sketch_rect(S, S)},
+        {"index": 1, "name": "Extrude1", "entity": "ExtrudeFeature", "suppressed": False,
+         "distance": {"expression": "10 mm", "value_mm": T}, "operation": "3",
+         "profiles": [{"sketch": "Sketch1", "point": [S / 2, S / 2], "area_mm2": S * S}]},
+        {"index": 2, "name": "Fillet_off", "entity": "FilletFeature", "suppressed": True,
+         "radius": {"expression": "2 mm", "value_mm": 2.0},
+         "edge_points": [[0, 0, 5]], "edge_count": 1},
+        {"index": 3, "name": "Sketch2", "entity": "Sketch", "suppressed": False, "sketch": sk2},
+        {"index": 4, "name": "Extrude2", "entity": "ExtrudeFeature", "suppressed": False,
+         "distance": {"expression": "5 mm", "value_mm": H}, "operation": "0",
+         "profiles": [{"sketch": "Sketch2", "point": [10.0, 10.0], "area_mm2": B * B}]},
+        {"index": 5, "name": "Sketch3", "entity": "Sketch", "suppressed": False, "sketch": sk3},
+        {"index": 6, "name": "Extrude3", "entity": "ExtrudeFeature", "suppressed": False,
+         "distance": {"expression": "5 mm", "value_mm": H}, "operation": "0",
+         "profiles": [{"sketch": "Sketch3", "point": [30.0, 30.0], "area_mm2": B * B}]}])
+    doc["marker_position"] = 4    # saved with Extrude2 and everything after it rolled back
+    return doc, S * S * T, 6
+
+
 CASES = [case_rounded_plate, case_chamfered_block, case_shelled_box,
          case_parametric_rebuild, case_negative_controls,
          case_constrained_sketch, case_start_at_face, case_zup_xz_sketch,
-         case_holes_at_sketch_points, case_hole_to_face]
+         case_holes_at_sketch_points, case_hole_to_face,
+         case_marker_after_suppressed]
 
 
 def run(cmd):

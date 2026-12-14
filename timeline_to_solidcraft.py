@@ -2698,6 +2698,9 @@ def translate(doc, with_constraints=False, cli=None):
         if step.get("suppressed"):
             rec.update(status="skipped", reason="suppressed in Fusion")
             steps.append(rec)
+            # cmd_end must hold one entry per timeline step: the saved marker is looked up in
+            # it by step number, and a skipped step left out shifted it (or ran past its end).
+            cmd_end.append(len(cmds))
             continue
 
         st0 = step.get("state_step") or {}
@@ -2708,6 +2711,7 @@ def translate(doc, with_constraints=False, cli=None):
             rec.update(status="frozen", frozen_file=None,
                        left_out="in the mesh base state of step {}".format(st0["covered_by"]))
             steps.append(rec)
+            cmd_end.append(len(cmds))
             continue
 
         handler = None if st0.get("mesh_base") else HANDLERS.get(kind)

@@ -120,6 +120,9 @@ Which designs are read:
   a hole.
 - A hole drilled "to" a face (`OneSideToExtentDefinition`) is translated: each hole starts where its recorded
   cylinder face enters the material and is drilled `to` where that face ends (axis-aligned holes only).
+- A design saved with its timeline marker rolled back is rolled to the right step when suppressed steps or steps
+  inside a mesh base come before the marker. They were missing from the per-step command count, which put the
+  marker too late (a step built that Fusion had rolled back) or crashed the design (`list index out of range`).
 
 ## Documentation
 

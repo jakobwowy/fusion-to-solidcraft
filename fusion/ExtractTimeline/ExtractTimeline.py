@@ -28,7 +28,7 @@ SKETCH_GEOMETRY = True   # curve-by-curve sketch contents (the bulk of the outpu
 
 # Bumped whenever the captured shape changes, so re-running upgrades older files in place
 # instead of skipping them -- a resumable run should not also mean a stale one.
-SCHEMA = 27   # 27 = 26 with before-step inputs resumed on the next visit (inputs_pending) # 26 = 25 plus mesh bases (a design whose mesh steps come first and real modelling after is read from the step after its last mesh step on; that state is its starting body) # 25 = 24 made affordable for big assemblies (linked designs read and hidden as a whole, per-step times, linked body lists written once) # 24 = 23 with body lists for big assemblies (linked bodies read once, cap 6000) # 23 = 22 with its test's fixes (feature results read rolled back again, mesh STL written directly) # Crosslink 2026-11-15: 17-21 add `x` (feature inputs/results), per-step bodies, spline shapes, sketch texts; 22 adds frozen states, mesh files, parent components
+SCHEMA = 28   # 28 = 27 with fillet and chamfer sets that hold whole faces recorded as the faces' edges (from_faces), and each set's isTangentChain # 27 = 26 with before-step inputs resumed on the next visit (inputs_pending) # 26 = 25 plus mesh bases (a design whose mesh steps come first and real modelling after is read from the step after its last mesh step on; that state is its starting body) # 25 = 24 made affordable for big assemblies (linked designs read and hidden as a whole, per-step times, linked body lists written once) # 24 = 23 with body lists for big assemblies (linked bodies read once, cap 6000) # 23 = 22 with its test's fixes (feature results read rolled back again, mesh STL written directly) # Crosslink 2026-11-15: 17-21 add `x` (feature inputs/results), per-step bodies, spline shapes, sketch texts; 22 adds frozen states, mesh files, parent components
 
 # Crosslink 2026-11-15 (schema 22): steps whose result the rebuild could not reproduce. The
 # translator writes this list after a run ({"<path under OUT_DIR without suffix>": [step, ...]});
@@ -426,10 +426,25 @@ def edge_sets(ent):
         if coll is None:
             continue
         for s in as_items(coll):
-            pts = picks(get(s, "edges") or [], "pointOnEdge")
+            # Schema 28: a set can hold whole faces besides edges (the user picked a face, and
+            # Fusion rounds or cuts every edge of it). A face has no pointOnEdge, so the old
+            # fallback recorded its surface origin, which lies on no edge at all. Record the
+            # face's own edges instead, and say that the set came from faces.
+            items = as_items(get(s, "edges") or [])
+            faces = [it for it in items if type(it).__name__ == "BRepFace"]
+            pts = picks([it for it in items if type(it).__name__ != "BRepFace"], "pointOnEdge")
+            for f in faces:
+                for q in picks(get(f, "edges") or [], "pointOnEdge"):
+                    if q not in pts:
+                        pts.append(q)
             if not pts:
                 continue
             rec = {"edge_points": pts, "kind": type(s).__name__}
+            if faces:
+                rec["from_faces"] = len(faces)
+            tc = get(s, "isTangentChain")
+            if isinstance(tc, bool):
+                rec["tangent_chain"] = tc
             for key, names in (("radius", ("radius", "radiusOne")),
                                ("radius2", ("radiusTwo",)),
                                ("distance", ("distance", "distanceOne")),
@@ -1233,6 +1248,7 @@ def still_current(seen):
       24, 25  body lists past the old cap of 200 bodies (big assemblies)
       26      mesh bases (designs modelled after their last mesh step)
       27      before-step inputs that the old wall-clock budget cut off (inputs_lost)
+      28      fillet and chamfer sets that hold whole faces (designs with either feature)
     """
     schema = seen.get("schema", 0)
     if schema >= SCHEMA:
@@ -1250,6 +1266,9 @@ def still_current(seen):
         if base:
             return False
     if schema < 27 and inputs_lost(seen):
+        return False
+    if schema < 28 and any(r.get("entity") in ("FilletFeature", "ChamferFeature")
+                           for r in seen.get("timeline") or []):
         return False
     return True
 

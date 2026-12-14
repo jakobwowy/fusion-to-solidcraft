@@ -123,6 +123,10 @@ Which designs are read:
 - A design saved with its timeline marker rolled back is rolled to the right step when suppressed steps or steps
   inside a mesh base come before the marker. They were missing from the per-step command count, which put the
   marker too late (a step built that Fusion had rolled back) or crashed the design (`list index out of range`).
+- Fillets and chamfers on whole faces: the extractor (schema 28) records the edges of a face the user picked for a
+  fillet or chamfer, and each set's tangent-chain flag. It recorded the face's surface origin, which lies on no edge.
+  The translator builds such sets with `tangent_chain: false`, honours Fusion's own tangent-chain setting, and passes a
+  chamfer's second distance or angle on.
 
 ## Documentation
 

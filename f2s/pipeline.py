@@ -11,7 +11,8 @@ import time
 
 from f2s.config import FACE_ATTACH, FACE_ATTACH_BUDGET_S, FACE_ATTACH_MAX
 from f2s.errors import Skip
-from f2s.geometry.vec import _cross, _dot
+from f2s.geometry.frames import frame_normal, to_world
+from f2s.geometry.vec import dot
 from f2s.model.load import disambiguate_bodies, expand_linked, saved_marker
 from f2s.model.values import CM_UNITS, UNITS, order_parameters
 from f2s.state import import_lost, lockstep_snaps, lockstep_stats, lockstep_timeline, vol_offset
@@ -495,12 +496,7 @@ def _sketch_points(cmds, i, frame, limit=3):
                 and len(q) >= 2
                 and all(isinstance(v, (int, float)) for v in q[:2])
             ):
-                pts.append(
-                    [
-                        frame["origin"][k] + q[0] * frame["x_dir"][k] + q[1] * frame["y_dir"][k]
-                        for k in range(3)
-                    ]
-                )
+                pts.append(to_world(frame, q))
         if len(pts) >= limit:
             break
     return pts[:limit]
@@ -543,8 +539,8 @@ def attach_faces(cmds, cli):
         if not any(not c["command"].startswith("sketch.") for c in new[:i]):
             continue  # nothing built yet: there is no face to sit on
         fr = new[i]["params"]["plane"]
-        xf, yf, of = fr["x_dir"], fr["y_dir"], fr.get("origin") or [0.0, 0.0, 0.0]
-        nf = _cross(xf, yf)
+        xf, of = fr["x_dir"], fr.get("origin") or [0.0, 0.0, 0.0]
+        nf = frame_normal(fr)
         stats["tried"] += 1
         # which faces lie in the sketch's plane and look the same way: ask for the bodies there
         # are at this point of the script, then for their faces
@@ -574,9 +570,9 @@ def attach_faces(cmds, cli):
         for rb in res[-len(bodies) :]:
             for f in (rb or {}).get("faces") or []:
                 n, q = f.get("plane_normal"), f.get("point")
-                if not n or not q or _dot(n, nf) < 0.999999:
+                if not n or not q or dot(n, nf) < 0.999999:
                     continue
-                if abs(_dot([q[k] - of[k] for k in range(3)], nf)) > 1e-5:
+                if abs(dot([q[k] - of[k] for k in range(3)], nf)) > 1e-5:
                     continue
                 c = f.get("centroid") or q
                 faces.append((sum((c[k] - mid[k]) ** 2 for k in range(3)), rb.get("body"), f))
@@ -616,18 +612,18 @@ def attach_faces(cmds, cli):
             except Exception:
                 why["no plane in the reply"] += 1
                 continue
-            na = _cross(xa, ya)
+            na = frame_normal(pl)
             d = [of[k] - oa[k] for k in range(3)]
-            if _dot(nf, na) < 0.999999 or abs(_dot(d, na)) > 1e-6:
-                why["other side of the face" if _dot(nf, na) < 0 else "not this plane"] += 1
+            if dot(nf, na) < 0.999999 or abs(dot(d, na)) > 1e-6:
+                why["other side of the face" if dot(nf, na) < 0 else "not this plane"] += 1
                 continue
             edit = {
                 "command": "timeline.edit",
                 "params": {
                     "feature": sid,
                     "set": {
-                        "plane.anchor.x_axis": [round(_dot(xf, xa), 12), round(_dot(xf, ya), 12)],
-                        "plane.anchor.coordinates": [round(_dot(d, xa), 9), round(_dot(d, ya), 9)],
+                        "plane.anchor.x_axis": [round(dot(xf, xa), 12), round(dot(xf, ya), 12)],
+                        "plane.anchor.coordinates": [round(dot(d, xa), 9), round(dot(d, ya), 9)],
                     },
                 },
             }

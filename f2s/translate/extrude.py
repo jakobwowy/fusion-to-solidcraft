@@ -1,10 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """Extrude."""
 
-import math
-
 from f2s.errors import Skip
-from f2s.geometry.vec import _cross, _dot
+from f2s.geometry.frames import frame_normal
+from f2s.geometry.planes import offset_along, parallel
 from f2s.model.values import _is_zero, _x, expr, op_of
 from f2s.translate.sketch import profiles_param
 
@@ -114,12 +113,9 @@ def _start_offset(step, ctx, from_sketch):
     surf = (ent.get("face") or {}).get("surface") or {}
     if not frame or surf.get("type") != "Plane" or not surf.get("origin") or not surf.get("normal"):
         raise Skip("extrude starts at an object that is not a recorded plane")
-    n = _cross(frame["x_dir"], frame["y_dir"])
-    ln = math.sqrt(_dot(n, n))
-    fn = surf["normal"]
-    lf = math.sqrt(_dot(fn, fn))
-    if not ln or not lf or abs(abs(_dot(n, fn)) / (ln * lf) - 1.0) > 1e-6:
+    n = frame_normal(frame)
+    if not parallel(n, surf["normal"]):
         raise Skip("extrude starts at a face that is not parallel to its sketch")
-    d = _dot([a - b for a, b in zip(surf["origin"], frame["origin"])], n) / ln
+    d = offset_along(surf["origin"], frame["origin"], n)
     d = round(d, 6)
     return None if abs(d) < 1e-9 else f"{d} mm"

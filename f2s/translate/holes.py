@@ -1,10 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """Holes."""
 
-import math
-
 from f2s.errors import Skip
-from f2s.geometry.vec import _dot
+from f2s.geometry.picks import range_along_axis
+from f2s.geometry.vec import norm
 from f2s.model.values import _mm, _unwrap, _x
 
 
@@ -37,7 +36,7 @@ def _hole_ends(x, positions, diameter, direction):
     if r is None or not direction:
         raise Skip("hole to a face without a plain diameter or direction")
     r /= 2.0
-    ln = math.sqrt(_dot(direction, direction))
+    ln = norm(direction)
     u = [c / ln for c in direction] if ln else None
     if not u or sorted(abs(c) for c in u)[2] < 1 - 1e-9:
         raise Skip("hole to a face along an axis that is not X, Y or Z")
@@ -49,7 +48,7 @@ def _hole_ends(x, positions, diameter, direction):
     ]
     ends = []
     for pos in positions:
-        lo = hi = None
+        boxes = []
         for f in cyl:
             sf = f["surface"]
             if abs(sf.get("radius_mm", -1) - r) > 1e-3:
@@ -59,13 +58,11 @@ def _hole_ends(x, positions, diameter, direction):
                 continue
             if any(abs(sf["origin"][i] - pos[i]) > 1e-3 for i in range(3) if i != k):
                 continue
-            box = f["bbox_mm"]
-            for c in (box[0][k], box[1][k]):
-                t = (c - pos[k]) * u[k]
-                lo = t if lo is None else min(lo, t)
-                hi = t if hi is None else max(hi, t)
-        if lo is None or hi - lo < 1e-6:
+            boxes.append(f["bbox_mm"])
+        span = range_along_axis(pos, u, k, boxes)
+        if span is None or span[1] - span[0] < 1e-6:
             raise Skip("hole to a face: no recorded cylinder face at one of its points")
+        lo, hi = span
         at = lambda t: [round(pos[i] + (t * u[i] if i == k else 0.0), 9) for i in range(3)]
         ends.append((at(lo), at(hi)))
     return ends

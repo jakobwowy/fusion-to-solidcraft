@@ -2,7 +2,7 @@
 """Revolve."""
 
 from f2s.errors import Skip
-from f2s.geometry.frames import axis_lies_in, world_axis
+from f2s.geometry.frames import axis_lies_in, to_world, world_axis
 from f2s.model.values import expr, op_of
 from f2s.translate.sketch import profiles_param
 
@@ -15,13 +15,7 @@ def emit_revolve(step, out, ctx):
     ax_sketch = (((step.get("x") or {}).get("props") or {}).get("axis") or {}).get("sketch")
     frame = (ctx.get("frames") or {}).get(ax_sketch) if ax_sketch else None
     if axis and axis.get("kind") == "SketchLine" and frame and axis.get("start") and axis.get("end"):
-
-        def world(q):
-            return [
-                frame["origin"][k] + q[0] * frame["x_dir"][k] + q[1] * frame["y_dir"][k] for k in range(3)
-            ]
-
-        axis = dict(axis, start=world(axis["start"]), end=world(axis["end"]))
+        axis = dict(axis, start=to_world(frame, axis["start"]), end=to_world(frame, axis["end"]))
     name = world_axis(axis)
     if not name:
         if not axis or not axis.get("start") or not axis.get("end"):

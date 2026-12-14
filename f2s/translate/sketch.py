@@ -9,6 +9,7 @@ import subprocess
 from f2s.config import SPLINE_POINTS, TEXT_SPLINE_POINTS
 from f2s.errors import Skip
 from f2s.geometry.frames import ORIGIN_PLANES, PLANE_FRAMES, _same_frame, plane_frame
+from f2s.geometry.vec import cross
 
 
 def emit_sketch(step, out, ctx):
@@ -297,7 +298,7 @@ def profile_point(prof, ctx):
     b_ok, b_pt = False, None
     if frame:
         o, x, y = frame["origin"], frame["x_dir"], frame["y_dir"]
-        n = [x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]]
+        n = cross(x, y)
 
         def local(q):
             d = [q[i] - o[i] for i in range(3)]

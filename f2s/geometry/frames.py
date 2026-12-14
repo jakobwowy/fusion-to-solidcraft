@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """Sketch frames and origin planes, axes and planes out of Fusion's records."""
 
+from f2s.geometry.vec import cross
+
 ORIGIN_PLANES = {"XY", "XZ", "YZ"}
 
 # The origin planes expressed as frames, so a sketch's plane can be reasoned about uniformly.
@@ -16,6 +18,16 @@ PLANE_FRAMES = {
 # ---------------------------------------------------------------------------
 # sketches
 # ---------------------------------------------------------------------------
+
+
+def frame_normal(frame):
+    """The plane normal of a frame: x_dir x y_dir (SolidCraft extrudes and offsets along it)."""
+    return cross(frame["x_dir"], frame["y_dir"])
+
+
+def to_world(frame, q):
+    """A sketch point [u, v] in world coordinates."""
+    return [frame["origin"][k] + q[0] * frame["x_dir"][k] + q[1] * frame["y_dir"][k] for k in range(3)]
 
 
 def plane_frame(sk):

@@ -109,6 +109,9 @@ Which designs are read:
   (`lost_on_import` per step, `bodies_lost_on_import` per design) and left out of every later comparison, so one
   refused body no longer stops every later state from being used. Such a design is graded at best
   `partial-but-matching` (`fidelity_capped`): it is short of those bodies.
+- An extrude that starts at a face ("From object") starts there: the face's distance from the sketch plane
+  becomes `start_offset`. Before, it was built on the sketch plane, and a join landing inside the body added
+  nothing. A start with an offset of its own is reported as untranslated until its sign is checked.
 
 ## Documentation
 

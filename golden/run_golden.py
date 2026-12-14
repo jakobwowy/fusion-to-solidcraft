@@ -151,9 +151,35 @@ def case_constrained_sketch():
     return doc, W * H * T, 2
 
 
+def case_start_at_face():
+    """An extrude that starts at a face ("From object"), not on its sketch plane.
+
+    Built on the sketch plane instead, the boss sits inside the block and the join adds nothing.
+    """
+    S, T, B, H = 40.0, 10.0, 10.0, 5.0
+    boss = sketch_rect(B, B, name="Sketch2", x0=(S - B) / 2, y0=(S - B) / 2)
+    doc = design("StartAtFace", [], [
+        {"index": 0, "name": "Sketch1", "entity": "Sketch", "suppressed": False,
+         "sketch": sketch_rect(S, S)},
+        {"index": 1, "name": "Extrude1", "entity": "ExtrudeFeature", "suppressed": False,
+         "distance": {"expression": "10 mm", "value_mm": T}, "operation": "3",
+         "profiles": [{"sketch": "Sketch1", "point": [S / 2, S / 2], "area_mm2": S * S}]},
+        {"index": 2, "name": "Sketch2", "entity": "Sketch", "suppressed": False, "sketch": boss},
+        {"index": 3, "name": "Extrude2", "entity": "ExtrudeFeature", "suppressed": False,
+         "distance": {"expression": "5 mm", "value_mm": H}, "operation": "0",
+         "start_definition": "FromEntityStartDefinition",
+         "start_offset": {"expression": "0.00 mm", "value_mm": 0.0},
+         "profiles": [{"sketch": "Sketch2", "point": [S / 2, S / 2], "area_mm2": B * B}],
+         "x": {"props": {"startExtent": {"_": "object", "type": "FromEntityStartDefinition",
+                                         "entity": {"_": "face", "face": {"surface": {
+                                             "type": "Plane", "origin": [S / 2, S / 2, T],
+                                             "normal": [0.0, 0.0, 1.0]}}}}}}}])
+    return doc, S * S * T + B * B * H, 4, {"min": [0, 0, 0], "max": [S, S, T + H]}
+
+
 CASES = [case_rounded_plate, case_chamfered_block, case_shelled_box,
          case_parametric_rebuild, case_negative_controls,
-         case_constrained_sketch]
+         case_constrained_sketch, case_start_at_face]
 
 
 def run(cmd):
@@ -179,7 +205,8 @@ def main():
 
     failures = []
     for fn in CASES:
-        doc, expected_vol, expected_steps = fn()
+        doc, expected_vol, expected_steps, *rest = fn()
+        expected_box = rest[0] if rest else None
         name = doc["name"]
         tj = os.path.join(HERE, name + ".timeline.json")
         sj = os.path.join(HERE, name + ".json")
@@ -213,6 +240,15 @@ def main():
         ok = drift <= TOL
         if not ok:
             failures.append((name, "volume drift {:.3e} over tolerance".format(drift)))
+        if expected_box:
+            # Same volume in the wrong place or orientation is still wrong.
+            boxes = [b["bbox"] for b in d.get("bodies") or [] if b.get("bbox")]
+            box = {"min": [min(b["min"][k] for b in boxes) for k in range(3)],
+                   "max": [max(b["max"][k] for b in boxes) for k in range(3)]} if boxes else None
+            if not box or any(abs(box[e][k] - expected_box[e][k]) > 1e-3
+                              for e in ("min", "max") for k in range(3)):
+                ok = False
+                failures.append((name, "bounding box {} not {}".format(box, expected_box)))
         print("{:<20} {:>14.4f} {:>14.4f} {:>10.2e}  {}".format(
             name, expected_vol, got, drift, "pass" if ok else "FAIL"))
 

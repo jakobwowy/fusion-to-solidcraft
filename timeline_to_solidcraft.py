@@ -84,9 +84,11 @@ EXTENT = {"0": "one_side", "1": "two_sides", "2": "symmetric"}
 ORIGIN_PLANES = {"XY", "XZ", "YZ"}
 
 # The origin planes expressed as frames, so a sketch's plane can be reasoned about uniformly.
+# These are SolidCraft's frames, measured with solidcraft-cli 0.44.1: a rectangle drawn at
+# sketch (10..20, 1..3) on "XZ" lands at world x 10..20, z -3..-1, so its y axis is -Z.
 PLANE_FRAMES = {
     "XY": {"origin": [0, 0, 0], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0]},
-    "XZ": {"origin": [0, 0, 0], "x_dir": [1, 0, 0], "y_dir": [0, 0, 1]},
+    "XZ": {"origin": [0, 0, 0], "x_dir": [1, 0, 0], "y_dir": [0, 0, -1]},
     "YZ": {"origin": [0, 0, 0], "x_dir": [0, 1, 0], "y_dir": [0, 0, 1]},
 }
 
@@ -182,11 +184,23 @@ def plane_frame(sk):
             "y_dir": [round(c, 9) for c in y_dir]}
 
 
+def _same_frame(a, b, tol=1e-6):
+    return all(abs(u - v) <= tol for k in ("origin", "x_dir", "y_dir")
+               for u, v in zip(a[k], b[k]))
+
+
 def emit_sketch(step, out, ctx):
     sk = step.get("sketch") or {}
     plane = (sk.get("plane") or {}).get("name")
     if plane in ORIGIN_PLANES:
         spec = plane
+        # Fusion's sketch axes on an origin plane depend on the design's up direction: in a
+        # Z-up design its XZ sketch runs x along -Z and y along -X, which SolidCraft's "XZ" does
+        # not. The curves are in Fusion's sketch coordinates, so naming the plane turned the
+        # part 90 degrees about Y. Where the frames differ, give Fusion's frame instead.
+        own = plane_frame(sk)
+        if own and not _same_frame(own, PLANE_FRAMES[plane]):
+            spec = own
     else:
         spec = plane_frame(sk)
         if spec is None:

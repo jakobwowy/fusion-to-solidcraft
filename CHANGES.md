@@ -112,6 +112,10 @@ Which designs are read:
 - An extrude that starts at a face ("From object") starts there: the face's distance from the sketch plane
   becomes `start_offset`. Before, it was built on the sketch plane, and a join landing inside the body added
   nothing. A start with an offset of its own is reported as untranslated until its sign is checked.
+- A sketch on an origin plane keeps Fusion's sketch axes. In a Z-up design Fusion's XZ sketch runs x along -Z and
+  y along -X; naming the plane "XZ" (SolidCraft: x along X, y along -Z) turned the part 90 degrees about Y with
+  the same volume. Where the recorded frame differs from SolidCraft's, the frame is given. `PLANE_FRAMES["XZ"]`
+  now holds SolidCraft's actual XZ frame.
 
 ## Documentation
 

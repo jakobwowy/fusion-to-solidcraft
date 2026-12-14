@@ -177,9 +177,28 @@ def case_start_at_face():
     return doc, S * S * T + B * B * H, 4, {"min": [0, 0, 0], "max": [S, S, T + H]}
 
 
+def case_zup_xz_sketch():
+    """A sketch on XZ in a Z-up design: Fusion's sketch axes there are x = -Z, y = -X.
+
+    The curves are in those sketch coordinates; drawn on SolidCraft's own "XZ" (x = X, y = -Z)
+    the part comes out turned 90 degrees about Y with the same volume, so the box is checked.
+    """
+    W, H, T = 10.0, 2.0, 5.0
+    sk = sketch_rect(W, H, x0=10.0, y0=1.0)
+    sk["plane"] = {"name": "XZ", "kind": "ConstructionPlane"}
+    sk["transform"] = [-0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, -1.0, 0.0, 0.0, 0.0,
+                       0.0, 0.0, 0.0, 1.0]
+    doc = design("ZUpXZSketch", [], [
+        {"index": 0, "name": "Sketch1", "entity": "Sketch", "suppressed": False, "sketch": sk},
+        {"index": 1, "name": "Extrude1", "entity": "ExtrudeFeature", "suppressed": False,
+         "distance": {"expression": "5 mm", "value_mm": T}, "operation": "3",
+         "profiles": [{"sketch": "Sketch1", "point": [15.0, 2.0], "area_mm2": W * H}]}])
+    return doc, W * H * T, 2, {"min": [-3, 0, -20], "max": [-1, T, -10]}
+
+
 CASES = [case_rounded_plate, case_chamfered_block, case_shelled_box,
          case_parametric_rebuild, case_negative_controls,
-         case_constrained_sketch, case_start_at_face]
+         case_constrained_sketch, case_start_at_face, case_zup_xz_sketch]
 
 
 def run(cmd):

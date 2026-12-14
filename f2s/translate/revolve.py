@@ -33,7 +33,9 @@ def emit_revolve(step, out, ctx):
     ctx.pop("use_sketch", None)
     params = {
         "axis": name,
-        "angle": expr(step.get("angle"), "360 deg"),
+        # The extractor never fills the flat `angle`; Fusion's extent holds it. A half
+        # revolve taken as the default 360 deg came out with twice the volume.
+        "angle": expr(step.get("angle")) or expr(prop(step, "extentDefinition", "angle"), "360 deg"),
         "profiles": profiles_param(step, ctx),
         "operation": op_of(step),
     }
@@ -42,7 +44,8 @@ def emit_revolve(step, out, ctx):
     a2 = expr(step.get("angle2"))
     if a2:
         params["angle2"] = a2
-    if str(step.get("extent_type")) == "2" or step.get("is_symmetric") in (True, "True"):
+    sym = step.get("is_symmetric") in (True, "True") or prop(step, "extentDefinition", "isSymmetric") is True
+    if str(step.get("extent_type")) == "2" or sym:
         params["direction"] = "symmetric"
     out.append({"command": "solid.revolve", "params": params})
     return {"axis": name}

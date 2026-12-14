@@ -223,6 +223,10 @@ def translate(doc, with_constraints=False, cli=None):
         prm = {"name": p["name"], "expression": expression}
         if p.get("unit"):
             prm["unit"] = p["unit"]
+        elif p.get("unit") == "":
+            # A count ("3 blocks"). Left out, the engine takes it as a length in mm, and
+            # `42 * count * 1 mm` then comes out as an area, which it refuses.
+            prm["unit"] = ""
         if p.get("comment"):
             prm["comment"] = p["comment"]
         if used:
@@ -379,8 +383,12 @@ def translate(doc, with_constraints=False, cli=None):
             rec.get("status") in ("untranslated", "build-failed", "error")
             or (rec.get("lockstep") and not rec["lockstep"]["ok"])
         ):
+            before_freeze = rec.get("lockstep")
             if use_frozen_state(step, cmds, mark, ctx, cli, rec):
                 checked_now = True
+                # what the rebuilt step got wrong, before Fusion's state replaced it
+                if before_freeze and before_freeze is not rec.get("lockstep"):
+                    rec["lockstep_before_freeze"] = before_freeze
         if isinstance(step.get("bodies_after"), list):
             ctx["fusion_bodies"] = _without_lost(
                 [b for b in step["bodies_after"] if b.get("solid") is not False]
@@ -512,7 +520,7 @@ def attach_faces(cmds, cli):
         and isinstance((c.get("params") or {}).get("plane"), dict)
         and "x_dir" in c["params"]["plane"]
         and "face" not in c["params"]["plane"]
-        and len(c["params"]) == 1
+        and set(c["params"]) <= {"plane", "name"}
     ]
     if not cand or not any(not c["command"].startswith("sketch.") for c in cmds[: cand[-1]]):
         return cmds, stats
@@ -587,6 +595,7 @@ def attach_faces(cmds, cli):
                     "params": {
                         "plane": {"face": f["point"], "body": body, "index": f["index"]},
                         "project_edges": False,
+                        **{k: v for k, v in new[i]["params"].items() if k == "name"},
                     },
                 }
             ]

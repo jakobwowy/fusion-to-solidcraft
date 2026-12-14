@@ -4,12 +4,34 @@
 import json
 import math
 import os
+import re
 import subprocess
 
 from f2s.config import SPLINE_POINTS, TEXT_SPLINE_POINTS
 from f2s.errors import Skip
 from f2s.geometry.frames import ORIGIN_PLANES, PLANE_FRAMES, _same_frame, plane_frame
 from f2s.geometry.vec import cross
+
+
+def sketch_name(fusion_name, ctx):
+    """The name a sketch gets in the script: Fusion's own, unique within the design.
+
+    The engine numbers unnamed sketches Sketch1, Sketch2, ... and counting our own
+    sketch.create calls used to predict those names. A Fusion state imported as STEP brings
+    sketches of its own, which take numbers too: every feature after it then named the wrong
+    sketch ("5 profiles are listed, but Sketch5 has 2"). An explicit name cannot shift. A
+    Fusion name of the engine's own form gets a suffix, so it never meets an imported sketch.
+    """
+    used = ctx.setdefault("sketch_names", set())
+    base = str(fusion_name or "Sketch").strip() or "Sketch"
+    if re.fullmatch(r"Sketch\d+", base):
+        base += " (Fusion)"
+    name, k = base, 1
+    while name in used:
+        k += 1
+        name = f"{base} ({k})"
+    used.add(name)
+    return name
 
 
 def emit_sketch(step, out, ctx):
@@ -34,12 +56,10 @@ def emit_sketch(step, out, ctx):
     first_cmd = len(out)
     ctx.setdefault("sketch_recs", {})[sk.get("name")] = sk
     ctx.setdefault("plane_specs", {})[sk.get("name")] = spec
-    out.append({"command": "sketch.create", "params": {"plane": spec}})
-    # The engine names sketches Sketch1, Sketch2, ... in the order they are created. Features
-    # name their sketch, because the last one drawn is not always the one they use.
-    ctx.setdefault("sc_sketch", {})[sk.get("name")] = "Sketch{}".format(
-        sum(1 for c in out if c["command"] == "sketch.create")
-    )
+    name = sketch_name(sk.get("name"), ctx)
+    out.append({"command": "sketch.create", "params": {"plane": spec, "name": name}})
+    # Features name their sketch, because the last one drawn is not always the one they use.
+    ctx.setdefault("sc_sketch", {})[sk.get("name")] = name
 
     curves = sk.get("curves") or []
     if not curves:
@@ -444,8 +464,9 @@ def text_outline(prof, step, ctx, out):
         raise Skip("sketch text has no recorded outline")
     if text.get("outline_count", 0) > len(text["outline"]):
         raise Skip("sketch text outline is larger than what was recorded")
-    out.append({"command": "sketch.create", "params": {"plane": spec}})
-    ctx["use_sketch"] = "Sketch{}".format(sum(1 for c in out if c["command"] == "sketch.create"))
+    name = sketch_name("{} text".format(prof.get("sketch") or "Sketch"), ctx)
+    out.append({"command": "sketch.create", "params": {"plane": spec, "name": name}})
+    ctx["use_sketch"] = name
     for c in text["outline"]:
         t = c.get("type")
         if t == "Line3D":

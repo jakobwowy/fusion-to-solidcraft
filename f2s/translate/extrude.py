@@ -4,6 +4,7 @@
 from f2s.errors import Skip
 from f2s.geometry.frames import frame_normal
 from f2s.geometry.planes import offset_along, parallel
+from f2s.geometry.vec import dot
 from f2s.model.values import _is_zero, _x, expr, op_of, prop
 from f2s.translate.sketch import profiles_param
 
@@ -42,7 +43,7 @@ def _emit_extrude_one(step, out, ctx):
     else:
         # "To object": the extrude runs until it meets something. Saying where that something is
         # keeps the intent -- it still lands on the face rather than near where the face was.
-        params = {"to": to}
+        params = {"to": _target_point(step, ctx, to)}
         off = expr(step.get("to_offset"))
         if off and not str(off).startswith("0"):
             params["to_offset"] = off
@@ -97,12 +98,10 @@ def _start_offset(step, ctx, from_sketch):
     if not kind or kind == "ProfilePlaneStartDefinition":
         return None
     off = expr(step.get("start_offset"))
-    if not _is_zero(off):
-        # Which way Fusion counts its own start offset has not been checked against a real
-        # design yet; a guessed sign would put the solid on the wrong side.
-        raise Skip(f"extrude start {kind} with offset {off} not translated")
     if kind == "OffsetStartDefinition":
-        return None
+        return None if _is_zero(off) else _plane_offset(step, ctx, off, from_sketch)
+    if not _is_zero(off):
+        raise Skip(f"extrude start {kind} with offset {off} not translated")
     if kind != "FromEntityStartDefinition":
         raise Skip(f"extrude start {kind} not translated")
     if not from_sketch:
@@ -120,3 +119,47 @@ def _start_offset(step, ctx, from_sketch):
     d = offset_along(surf["origin"], frame["origin"], n)
     d = round(d, 6)
     return None if abs(d) < 1e-9 else f"{d} mm"
+
+
+def _plane_offset(step, ctx, off, from_sketch):
+    """Fusion's "Offset" start: the extrude begins `off` away from the profile plane.
+
+    Fusion counts it along its own sketch normal (checked on a new body: sketch at x = 29.2,
+    offset 1 mm, the body starts at x = 30.2). SolidCraft counts start_offset along the normal
+    of the plane it was given, which is the same frame for most sketches but flipped for a few
+    named planes, so the sign follows the two normals. The expression stays as it is, so the
+    offset still follows a parameter.
+    """
+    if not from_sketch:
+        raise Skip("extrude from a body face with an offset start")
+    sketches = {p.get("sketch") for p in step.get("profiles") or [] if p.get("sketch")}
+    if len(sketches) != 1:
+        raise Skip("offset start with profiles from several sketches")
+    name = next(iter(sketches))
+    built = (ctx.get("frames") or {}).get(name)
+    fusion = (ctx.get("fusion_frames") or {}).get(name)
+    if not built or not fusion:
+        raise Skip("offset start on a sketch without a recorded frame")
+    s = dot(frame_normal(built), frame_normal(fusion))
+    if abs(abs(s) - 1) > 1e-6:
+        raise Skip("offset start on a sketch whose plane differs from Fusion's")
+    return off if s > 0 else f"-({off})"
+
+
+def _target_point(step, ctx, to):
+    """Where a "To object" extrude ends: a point on the target face.
+
+    The flat `to_point` is read with the timeline rolled back and can be a point the start
+    plane touches, such as the pole of a sphere the sketch sits on. SolidCraft then refuses
+    the target as the place the extrude starts. Fusion's own record of the face has another
+    point on it; take that one when the flat point lies in the sketch plane.
+    """
+    sketches = {p.get("sketch") for p in step.get("profiles") or [] if p.get("sketch")}
+    frame = (ctx.get("frames") or {}).get(next(iter(sketches))) if len(sketches) == 1 else None
+    if not frame or abs(offset_along(to, frame["origin"], frame_normal(frame))) > 1e-6:
+        return to
+    for path in (("extentOne", "entity"), ("extentDefinition", "toEntity")):
+        q = (prop(step, *path) or {}).get("face", {}).get("point")
+        if q and abs(offset_along(q, frame["origin"], frame_normal(frame))) > 1e-6:
+            return q
+    return to

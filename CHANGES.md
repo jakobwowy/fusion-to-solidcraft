@@ -127,6 +127,19 @@ Which designs are read:
   fillet or chamfer, and each set's tangent-chain flag. It recorded the face's surface origin, which lies on no edge.
   The translator builds such sets with `tangent_chain: false`, honours Fusion's own tangent-chain setting, and passes a
   chamfer's second distance or angle on.
+- Sketches carry their Fusion name (`sketch.create` with `name`, unique per design; a name of the engine's own
+  form `SketchN` gets ` (Fusion)`). Features used to name their sketch by counting the script's own sketches, but a
+  Fusion state imported as STEP brings sketches the engine numbers too: every later feature then named the wrong
+  sketch ("5 profiles are listed, but Sketch5 has 2"). The report keeps a frozen step's own mismatch as
+  `lockstep_before_freeze`.
+- Offset start (`OffsetStartDefinition` with an offset) is translated as `start_offset`, counted along Fusion's
+  sketch normal and flipped where SolidCraft's plane faces the other way. The expression stays parametric.
+- Revolve angle comes from Fusion's extent record (`extentDefinition.angle`, also `isSymmetric`): the extractor
+  never fills the flat `angle`, so a half revolve was built as 360 degrees with twice the volume.
+- "To object" target: when the flat `to_point` lies in the sketch plane (the pole of a sphere the sketch touches),
+  a point of the target face from Fusion's extent record is used instead.
+- Unitless parameters are created with `unit: ""`. Left out, SolidCraft took a count as a length, and
+  `42 * count * 1 mm` became an area it refused, with every feature naming the parameter failing after it.
 
 ## Documentation
 

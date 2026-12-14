@@ -601,7 +601,13 @@ def case_two_distance_chamfer():
         "TwoDistanceChamfer",
         [],
         [
-            {"index": 0, "name": "Sketch1", "entity": "Sketch", "suppressed": False, "sketch": sketch_rect(W, H)},
+            {
+                "index": 0,
+                "name": "Sketch1",
+                "entity": "Sketch",
+                "suppressed": False,
+                "sketch": sketch_rect(W, H),
+            },
             {
                 "index": 1,
                 "name": "Extrude1",
@@ -631,6 +637,114 @@ def case_two_distance_chamfer():
     return doc, W * H * T - 4 * (D1 * D2 / 2) * T, 3
 
 
+def case_offset_start():
+    """An extrude that starts an offset away from its sketch plane ("Offset" start).
+
+    Fusion counts the offset along the sketch normal; the offset is a parameter, so it has to
+    stay an expression. Built from the plane instead, the block sits 3 mm too low.
+    """
+    S, D, O = 10.0, 5.0, 3.0
+    sk = sketch_rect(S, S)
+    sk["transform"] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+    doc = design(
+        "OffsetStart",
+        [{"name": "lift", "expression": "3 mm", "unit": "mm", "value": 0.3, "comment": ""}],
+        [
+            {"index": 0, "name": "Sketch1", "entity": "Sketch", "suppressed": False, "sketch": sk},
+            {
+                "index": 1,
+                "name": "Extrude1",
+                "entity": "ExtrudeFeature",
+                "suppressed": False,
+                "distance": {"expression": "5 mm", "value_mm": D},
+                "operation": "3",
+                "start_definition": "OffsetStartDefinition",
+                "start_offset": {"expression": "lift", "value_mm": O},
+                "profiles": [{"sketch": "Sketch1", "point": [S / 2, S / 2], "area_mm2": S * S}],
+            },
+        ],
+    )
+    return doc, S * S * D, 2, {"min": [0, 0, O], "max": [S, S, O + D]}
+
+
+def case_unitless_parameter():
+    """A count parameter ("3 blocks") must stay without a unit.
+
+    Created as a length, `count * 10 mm` is an area: the engine refuses the parameter, and
+    every feature that names it fails with "unknown parameter".
+    """
+    S = 10.0
+    doc = design(
+        "UnitlessParameter",
+        [
+            {"name": "blocks", "expression": "3", "unit": "", "value": 3.0, "comment": ""},
+            {"name": "height", "expression": "blocks * 10 mm", "unit": "mm", "value": 3.0, "comment": ""},
+        ],
+        [
+            {
+                "index": 0,
+                "name": "Sketch1",
+                "entity": "Sketch",
+                "suppressed": False,
+                "sketch": sketch_rect(S, S),
+            },
+            {
+                "index": 1,
+                "name": "Extrude1",
+                "entity": "ExtrudeFeature",
+                "suppressed": False,
+                "distance": {"expression": "height", "value_mm": 30.0},
+                "operation": "3",
+                "profiles": [{"sketch": "Sketch1", "point": [S / 2, S / 2], "area_mm2": S * S}],
+            },
+        ],
+    )
+    return doc, S * S * 30.0, 2
+
+
+def case_half_revolve():
+    """A revolve of 180 degrees, its angle only in Fusion's extent record.
+
+    Taken as the default 360 degrees, the part has twice the volume.
+    """
+    L, R0, R1 = 10.0, 5.0, 15.0
+    doc = design(
+        "HalfRevolve",
+        [],
+        [
+            {
+                "index": 0,
+                "name": "Sketch1",
+                "entity": "Sketch",
+                "suppressed": False,
+                "sketch": sketch_rect(L, R1 - R0, y0=R0),
+            },
+            {
+                "index": 1,
+                "name": "Revolve1",
+                "entity": "RevolveFeature",
+                "suppressed": False,
+                "operation": "3",
+                "axis": {"start": [0.0, 0.0, 0.0], "end": [10.0, 0.0, 0.0], "kind": "ConstructionAxis"},
+                "profiles": [
+                    {"sketch": "Sketch1", "point": [L / 2, (R0 + R1) / 2], "area_mm2": L * (R1 - R0)}
+                ],
+                "x": {
+                    "props": {
+                        "extentDefinition": {
+                            "_": "object",
+                            "type": "AngleExtentDefinition",
+                            "angle": {"_": "parameter", "expression": "180.0 deg", "value": math.pi},
+                            "isSymmetric": False,
+                        }
+                    }
+                },
+            },
+        ],
+    )
+    return doc, math.pi * (R1 * R1 - R0 * R0) * L / 2, 2
+
+
 CASES = [
     case_rounded_plate,
     case_chamfered_block,
@@ -644,6 +758,9 @@ CASES = [
     case_hole_to_face,
     case_marker_after_suppressed,
     case_two_distance_chamfer,
+    case_offset_start,
+    case_unitless_parameter,
+    case_half_revolve,
 ]
 
 

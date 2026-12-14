@@ -12,7 +12,21 @@ from f2s.state import lockstep_sessions, lockstep_stats, lockstep_timeline
 
 
 def _cli_json(cli, args, cmds):
-    """Run the CLI on a script. -> (parsed JSON, None) or (None, error)"""
+    """Run the CLI on a script. -> (parsed JSON, None) or (None, error), kept in the disk cache"""
+    from f2s.verify import cache
+
+    got = cache.call(
+        "cli",
+        cli,
+        {"args": list(args), "commands": cmds},
+        lambda: list(_cli_json_engine(cli, args, cmds)),
+        keep=lambda v: cache.keepable(v[1])
+        and not (v[1] or "").startswith(("TimeoutExpired", "OSError", "FileNotFound")),
+    )
+    return got[0], got[1]
+
+
+def _cli_json_engine(cli, args, cmds):
     import tempfile
 
     fd, tmp = tempfile.mkstemp(suffix=".json")

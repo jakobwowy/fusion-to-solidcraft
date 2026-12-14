@@ -10,7 +10,24 @@ from f2s.config import GEOMETRY_TOL, GOOD_GRADES, REBUILD_TOL
 
 
 def verify(cli, script_path):
-    """Build the translated script and report what SolidCraft actually made of it."""
+    """Build the translated script and report what SolidCraft actually made of it (disk cache)."""
+    from f2s.verify import cache
+
+    try:
+        with open(script_path, encoding="utf-8") as fh:
+            script = json.load(fh)
+    except (OSError, ValueError):
+        return _verify_engine(cli, script_path)
+    return cache.call(
+        "verify",
+        cli,
+        script,
+        lambda: _verify_engine(cli, script_path),
+        keep=lambda v: v.get("ok") or cache.keepable(v.get("error")),
+    )
+
+
+def _verify_engine(cli, script_path):
     # The CLI runs from its own directory, so the script must be addressed absolutely.
     script_path = os.path.abspath(script_path)
     try:

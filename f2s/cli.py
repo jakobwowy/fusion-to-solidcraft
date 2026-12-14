@@ -11,6 +11,7 @@ import time
 from f2s import config
 from f2s.config import DEFAULT_CLI, HOME, STATE_WANTED_CAP
 from f2s.pipeline import one
+from f2s.verify import cache
 from f2s.verify.grade import compare_to_fusion, fusion_volumes, geometry_fallback
 from f2s.verify.session import end_session
 
@@ -111,6 +112,12 @@ def main():
     )
     ap.add_argument("--jobs", type=int, default=1, help="designs translated at the same time (with --all)")
     ap.add_argument(
+        "--no-cache",
+        action="store_true",
+        help="ask the engine every time instead of taking its earlier answers from the disk cache "
+        "(F2S_CACHE=<folder> moves the cache, F2S_CACHE=0 turns it off too)",
+    )
+    ap.add_argument(
         "--against",
         default=os.path.join(HOME, "cad", "fusion-export"),
         help="export tree whose manifest holds Fusion's own volumes",
@@ -135,6 +142,8 @@ def main():
         "since the last run in --outdir",
     )
     args = ap.parse_args()
+    if args.no_cache:
+        cache.disable()
 
     config.LOCKSTEP_TIMEOUT_S = config.VERIFY_TIMEOUT_S = max(1, args.verify_timeout)
 
@@ -222,8 +231,12 @@ def main():
                 return rel, rel[: -len(".timeline.json")], previous[rel], None
             return work(f)
 
+        # The biggest timelines first, so the longest design does not start last and keep the
+        # whole run waiting on it; the results stay in the order of `files`.
+        order = sorted(range(len(files)), key=lambda i: -os.path.getsize(files[i]))
         with ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
-            results = list(pool.map(work_or_reuse, files))
+            done = dict(zip(order, pool.map(work_or_reuse, [files[i] for i in order])))
+        results = [done[i] for i in range(len(files))]
 
         # Crosslink 2026-11-21: a build that runs out of time under load (several jobs, a busy
         # machine) usually finishes when the design is built alone. Try those designs again one
@@ -329,6 +342,11 @@ def main():
         got = sum(r["steps_translated"] for r in reports)
         print(
             f"\n{len(reports)} designs, {got}/{tot} timeline steps translated ({(got / tot) if tot else 0:.0%})"
+            + (
+                f"; engine cache {cache.stats['hit']} hits, {cache.stats['miss']} misses"
+                if cache.folder()
+                else ""
+            )
         )
 
         checked = [r for r in reports if r.get("fidelity")]

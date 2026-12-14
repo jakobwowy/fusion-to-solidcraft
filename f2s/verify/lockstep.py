@@ -5,6 +5,7 @@ import threading
 
 from f2s.config import LOCKSTEP_FAST_BODIES, LOCKSTEP_SNAPS, USE_SESSION
 from f2s.state import lockstep_snaps, lockstep_stats, lockstep_timeline
+from f2s.verify import cache
 from f2s.verify.session import _cli_json, _lockstep_session
 
 
@@ -80,7 +81,30 @@ def _lockstep_fast(cli, cmds, snap):
 
 
 def lockstep(cli, cmds):
-    """Build the script so far. -> (bodies, None) or (None, error)"""
+    """Build the script so far. -> (bodies, None) or (None, error)
+
+    The answer for these exact commands may come from the disk cache (f2s.verify.cache); the
+    open session then simply catches up at the next build it really has to do.
+    """
+    tid = threading.get_ident()
+
+    def compute():
+        bodies, err = _lockstep_engine(cli, cmds)
+        return {"bodies": bodies, "err": err, "timeline": lockstep_timeline.get(tid) if err is None else None}
+
+    before = dict(lockstep_stats.get(tid) or {})
+    got = cache.call(
+        "lockstep", cli, cmds, compute, keep=lambda v: v["bodies"] is not None or cache.keepable(v["err"])
+    )
+    if got["err"] is None:
+        lockstep_timeline[tid] = got.get("timeline") or []
+    if (lockstep_stats.get(tid) or {}) == before:  # nothing ran: the answer came from the cache
+        st = lockstep_stats.setdefault(tid, {})
+        st["cached"] = st.get("cached", 0) + 1
+    return got["bodies"], got["err"]
+
+
+def _lockstep_engine(cli, cmds):
     if USE_SESSION:
         got = _lockstep_session(cli, cmds)
         if got is not None:

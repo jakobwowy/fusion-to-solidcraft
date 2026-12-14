@@ -7,7 +7,6 @@ import os
 import re
 import subprocess
 import threading
-import time
 
 from f2s.config import FACE_ATTACH, FACE_ATTACH_BUDGET_S, FACE_ATTACH_MAX
 from f2s.errors import Skip
@@ -17,6 +16,7 @@ from f2s.model.load import disambiguate_bodies, expand_linked, saved_marker
 from f2s.model.values import CM_UNITS, UNITS, order_parameters
 from f2s.state import import_lost, lockstep_snaps, lockstep_stats, lockstep_timeline, vol_offset
 from f2s.translate.registry import HANDLERS
+from f2s.verify import cache
 from f2s.verify.frozen import use_frozen_state
 from f2s.verify.grade import verify
 from f2s.verify.lockstep import lockstep
@@ -644,12 +644,12 @@ def attach_faces(cmds, cli):
     if len(cand) > FACE_ATTACH_MAX:
         stats["skipped"] = f"{len(cand)} sketches"
         return cmds, stats
-    t0 = time.time()
+    t0 = cache.clock()  # engine seconds, also those replayed from the cache
     before = _body_sig(cli, cmds)
     if before is None:
         return cmds, stats
-    if time.time() - t0 > FACE_ATTACH_BUDGET_S / 6.0:
-        stats["skipped"] = f"build takes {time.time() - t0:.0f} s"
+    if cache.clock() - t0 > FACE_ATTACH_BUDGET_S / 6.0:
+        stats["skipped"] = f"build takes {cache.clock() - t0:.0f} s"
         return cmds, stats
     new = [dict(c) for c in cmds]
     why = collections.Counter()
@@ -658,7 +658,7 @@ def attach_faces(cmds, cli):
     done = []
     for i0 in cand:
         i = i0 + shift
-        if time.time() - t0 > FACE_ATTACH_BUDGET_S:
+        if cache.clock() - t0 > FACE_ATTACH_BUDGET_S:
             stats["out_of_time"] = True
             break
         if not any(not c["command"].startswith("sketch.") for c in new[:i]):
@@ -771,6 +771,61 @@ def attach_faces(cmds, cli):
     # the bodies differ with the attachments in: keep the script as it was
     stats["reverted"] = len(done)
     return cmds, stats
+
+
+def _save_design(cli, out_path, sc_path):
+    """Build the script once more and save the design as .sc. -> (stdout, replay errors or None)
+
+    Kept in the disk cache with the saved file itself, keyed by the script's content.
+    """
+    from f2s.verify import cache
+
+    try:
+        with open(out_path, encoding="utf-8") as fh:
+            script = json.load(fh)
+    except (OSError, ValueError):
+        script = None
+    if script is None:
+        return _save_design_engine(cli, out_path, sc_path)
+    got = cache.call(
+        "save", cli, script, lambda: list(_save_design_engine(cli, out_path, sc_path)), saves=sc_path
+    )
+    return got[0], got[1]
+
+
+def _save_design_engine(cli, out_path, sc_path):
+    replay_errors = None
+    r = subprocess.run(
+        [cli, "run", os.path.abspath(out_path), "--save", os.path.abspath(sc_path), "--results"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=600,
+        cwd=os.path.dirname(cli) or None,
+    )
+    if r.returncode != 0 and not os.path.exists(sc_path):
+        # SolidCraft writes nothing when a feature fails on replay; keep the design
+        # anyway (the bodies are what was measured) and say so in the report.
+        replay_errors = (r.stderr or "").strip()[:800]
+        r = subprocess.run(
+            [
+                cli,
+                "run",
+                os.path.abspath(out_path),
+                "--save",
+                os.path.abspath(sc_path),
+                "--results",
+                "--allow-errors",
+            ],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=600,
+            cwd=os.path.dirname(cli) or None,
+        )
+    return r.stdout, replay_errors
 
 
 def one(path, out_path, cli, do_verify, with_constraints=False, export_step=None):
@@ -894,39 +949,12 @@ def one(path, out_path, cli, do_verify, with_constraints=False, export_step=None
                 # Crosslink 2026-11-16: --results instead of --quiet: file.insert_step answers
                 # with warnings (a body imported as surfaces, a body left out and why), which
                 # are SolidCraft's own reasons for an import that differs from Fusion.
-                r = subprocess.run(
-                    [cli, "run", os.path.abspath(out_path), "--save", os.path.abspath(sc_path), "--results"],
-                    capture_output=True,
-                    text=True,
-                    encoding="utf-8",
-                    errors="replace",
-                    timeout=600,
-                    cwd=os.path.dirname(cli) or None,
-                )
-                if r.returncode != 0 and not os.path.exists(sc_path):
-                    # SolidCraft writes nothing when a feature fails on replay; keep the design
-                    # anyway (the bodies are what was measured) and say so in the report.
-                    report["sc_replay_errors"] = (r.stderr or "").strip()[:800]
-                    r = subprocess.run(
-                        [
-                            cli,
-                            "run",
-                            os.path.abspath(out_path),
-                            "--save",
-                            os.path.abspath(sc_path),
-                            "--results",
-                            "--allow-errors",
-                        ],
-                        capture_output=True,
-                        text=True,
-                        encoding="utf-8",
-                        errors="replace",
-                        timeout=600,
-                        cwd=os.path.dirname(cli) or None,
-                    )
+                stdout, replay_errors = _save_design(cli, out_path, sc_path)
+                if replay_errors is not None:
+                    report["sc_replay_errors"] = replay_errors
                 warned = []
                 try:
-                    results = json.loads(r.stdout)
+                    results = json.loads(stdout)
                 except Exception:
                     results = []
                 for k, res in enumerate(results if isinstance(results, list) else []):

@@ -168,6 +168,13 @@ Which designs are read:
   is left out when the rebuild without it pairs with Fusion's bodies; built anyway, every later step compared
   against the wrong body.
 - Canvas (a reference image) and Snapshot (a saved position) are carried: they hold no geometry.
+- Engine answers are kept in a disk cache (`f2s/verify/cache.py`, `~/.cache/f2s-engine`, off with `--no-cache` or
+  `F2S_CACHE=0`): step checks, frozen-state imports, face attachment probes, the final build and the saved `.sc`.
+  The key is the commands with every file path replaced by the file's content hash, plus the CLI build; timeouts
+  are not kept. A second corpus run of 32 designs takes 3 s instead of 270 s and writes identical scripts; after a
+  change only the steps whose commands changed reach the engine. Each answer keeps the engine seconds it cost, and
+  the face attachment budget is counted in those seconds, so it decides the same on a cache hit as live.
+- `--all` starts the biggest timelines first; the corpus runner defaults to 8 jobs.
 
 ## Documentation
 

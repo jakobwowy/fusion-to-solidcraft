@@ -5,8 +5,8 @@
 The corpus is design data and never enters this repository: point the runner at a folder of
 .timeline.json files (and their state files) on your own machine.
 
-    python3 tests/corpus/regress.py run CORPUS OUT [--jobs 4]
-        translate every timeline under CORPUS into OUT (--all --full --verify)
+    python3 tests/corpus/regress.py run CORPUS OUT [--jobs 8]
+        translate every timeline under CORPUS into OUT (--all --full --verify); engine answers come from the disk cache (f2s.verify.cache), so a second run costs engine time only where commands changed
 
     python3 tests/corpus/regress.py diff BASE NEW [--names]
         compare two runs: command scripts must be identical, coverage must not get worse
@@ -132,7 +132,7 @@ def main():
     r = sub.add_parser("run")
     r.add_argument("corpus")
     r.add_argument("out")
-    r.add_argument("--jobs", type=int, default=4)
+    r.add_argument("--jobs", type=int, default=8)
     d = sub.add_parser("diff")
     d.add_argument("base")
     d.add_argument("new")

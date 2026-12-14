@@ -22,6 +22,7 @@ from f2s.verify.lockstep import lockstep
 from f2s.verify.match import _without_lost, explain_mismatch, match_bodies
 from f2s.verify.session import _cli_json, end_session
 
+
 def _created_component_ids(cli, cmds):
     """The ids SolidCraft gives the components the script creates. -> {name: id}; a name
     created twice is left out (its id would be a guess)."""
@@ -57,10 +58,14 @@ def finish_structure(cmds, ctx, cli):
     # (a pillar: one body of 5,073 mm3 became two after `body.rename` to "Body1"). So
     # the bodies are measured before, and a move or rename that changes them is taken back.
     def shapes(bodies):
-        return sorted((b.get("faces") or 0, round(b.get("volume_mm3") or 0.0, 2),
-                       tuple(round(v, 3) for k in ("min", "max")
-                             for v in ((b.get("bbox") or {}).get(k) or [])))
-                      for b in bodies or [])
+        return sorted(
+            (
+                b.get("faces") or 0,
+                round(b.get("volume_mm3") or 0.0, 2),
+                tuple(round(v, 3) for k in ("min", "max") for v in ((b.get("bbox") or {}).get(k) or [])),
+            )
+            for b in bodies or []
+        )
 
     before, err0 = lockstep(cli, cmds)
     if err0:
@@ -82,8 +87,9 @@ def finish_structure(cmds, ctx, cli):
             break
         mark = len(cmds)
         for comp in sorted(by_comp, key=str):
-            cmds.append({"command": "component.move_bodies",
-                         "params": {"bodies": by_comp[comp], "component": comp}})
+            cmds.append(
+                {"command": "component.move_bodies", "params": {"bodies": by_comp[comp], "component": comp}}
+            )
         now, err = lockstep(cli, cmds)
         if not err and not unchanged(now):
             del cmds[mark:]
@@ -115,9 +121,17 @@ def finish_structure(cmds, ctx, cli):
 
     # A name a removed body had is still held by its Remove feature and cannot be given again.
     gone = {b for c in cmds if c["command"] == "solid.remove" for b in c["params"].get("bodies") or []}
-    renames = [(names[n], n) for n in sorted(count) if count[n] == 1 and n in names
-               and n not in groups and names[n] != n and n not in built and n not in gone
-               and names[n] not in gone]
+    renames = [
+        (names[n], n)
+        for n in sorted(count)
+        if count[n] == 1
+        and n in names
+        and n not in groups
+        and names[n] != n
+        and n not in built
+        and n not in gone
+        and names[n] not in gone
+    ]
     # One refused name must not cost the others: the engine names the body it refuses (a name
     # an earlier, removed body still holds, for one), that rename is left out and the rest tried
     # again, a few times at most.
@@ -152,7 +166,9 @@ def finish_structure(cmds, ctx, cli):
         kept = [(o, n) for o, n in renames if o not in bad and n not in bad]
         if len(kept) == len(renames):
             break
-        report["names_kept_from_rebuild"] = report.get("names_kept_from_rebuild", 0) + len(renames) - len(kept)
+        report["names_kept_from_rebuild"] = (
+            report.get("names_kept_from_rebuild", 0) + len(renames) - len(kept)
+        )
         renames = kept
     return report
 
@@ -164,9 +180,8 @@ def translate(doc, with_constraints=False, cli=None):
     shared_names = disambiguate_bodies(doc)
     cmds = []
     steps = []
-    cmd_end = []      # len(cmds) after each step
-    ctx = {"sketches": set(), "constraints": with_constraints, "cli": cli,
-           "src_dir": doc.get("_dir")}
+    cmd_end = []  # len(cmds) after each step
+    ctx = {"sketches": set(), "constraints": with_constraints, "cli": cli, "src_dir": doc.get("_dir")}
     vol_offset[threading.get_ident()] = {}
     import_lost[threading.get_ident()] = []
 
@@ -192,9 +207,13 @@ def translate(doc, with_constraints=False, cli=None):
             used.append(tok)
             # Fusion reports lengths in centimetres; parameters here are written in mm.
             unit = (model[tok].get("unit") or "").strip()
-            return "({} {})".format(round(val * (10.0 if unit in CM_UNITS else 1.0), 9),
-                                    "mm" if unit in CM_UNITS else unit).rstrip() \
-                if unit else "({})".format(round(val, 9))
+            return (
+                "({} {})".format(
+                    round(val * (10.0 if unit in CM_UNITS else 1.0), 9), "mm" if unit in CM_UNITS else unit
+                ).rstrip()
+                if unit
+                else f"({round(val, 9)})"
+            )
 
         return re.sub(r"\b[A-Za-z_]\w*\b", sub, expression), used
 
@@ -221,8 +240,13 @@ def translate(doc, with_constraints=False, cli=None):
             if not m or not (1 <= int(m.group(1)) <= len(cmds)):
                 break
             bad = cmds.pop(int(m.group(1)) - 1)
-            dropped_params.append({"name": bad["params"].get("name"),
-                                   "expression": bad["params"].get("expression"), "error": err[:160]})
+            dropped_params.append(
+                {
+                    "name": bad["params"].get("name"),
+                    "expression": bad["params"].get("expression"),
+                    "error": err[:160],
+                }
+            )
 
     for step in doc.get("timeline", []):
         kind = step.get("entity") or "unknown"
@@ -241,8 +265,11 @@ def translate(doc, with_constraints=False, cli=None):
             # Crosslink 2026-11-21 (schema 26, mesh base): a step before the last mesh step of
             # a design that was modelled on top of a converted mesh. Fusion's state after that
             # step holds what this one made; the step itself has no recipe here.
-            rec.update(status="frozen", frozen_file=None,
-                       left_out="in the mesh base state of step {}".format(st0["covered_by"]))
+            rec.update(
+                status="frozen",
+                frozen_file=None,
+                left_out="in the mesh base state of step {}".format(st0["covered_by"]),
+            )
             steps.append(rec)
             cmd_end.append(len(cmds))
             continue
@@ -259,16 +286,19 @@ def translate(doc, with_constraints=False, cli=None):
                 # no recipe for this kind of step; a frozen state may still stand in for it below
                 if st0.get("mesh_base"):
                     raise Skip("mesh base: the model after the mesh steps comes from Fusion")
-                raise Skip("no mapping for {} yet".format(kind))
+                raise Skip(f"no mapping for {kind} yet")
             detail = handler(step, cmds, ctx) or {}
-            rec.update(status="carried" if detail.get("carried") else "translated",
-                       commands=len(cmds) - mark, **detail)
+            rec.update(
+                status="carried" if detail.get("carried") else "translated",
+                commands=len(cmds) - mark,
+                **detail,
+            )
         except Skip as e:
             del cmds[mark:]  # never leave half a feature behind
             rec.update(status="untranslated", reason=str(e))
         except Exception as e:
             del cmds[mark:]
-            rec.update(status="error", reason="{}: {}".format(type(e).__name__, e))
+            rec.update(status="error", reason=f"{type(e).__name__}: {e}")
 
         # Crosslink 2026-11-15, lockstep: build after every translated step and compare with
         # what Fusion had at the same point. That names the step that goes wrong instead of
@@ -315,8 +345,12 @@ def translate(doc, with_constraints=False, cli=None):
                     checked_now = True
                     fb = _without_lost([b for b in fb if b.get("solid") is not False])
                     names, ok, groups = match_bodies(fb, built)
-                    if (not ok and kind.endswith("PatternFeature") and len(built) > len(fb)
-                            and names.matched == len(fb)):
+                    if (
+                        not ok
+                        and kind.endswith("PatternFeature")
+                        and len(built) > len(fb)
+                        and names.matched == len(fb)
+                    ):
                         # Fusion lets single instances of a pattern be switched off, and the
                         # timeline does not say which. Every Fusion body has its partner, so
                         # the bodies left over are those instances: take them out again.
@@ -332,16 +366,24 @@ def translate(doc, with_constraints=False, cli=None):
                             rec["pattern_instances_removed"] = len(extra)
                     ctx["names"] = names
                     ctx["groups"] = groups
-                    rec["lockstep"] = {"fusion_bodies": len(fb), "built_bodies": len(built),
-                                       "matched": names.matched, "ok": ok}
+                    rec["lockstep"] = {
+                        "fusion_bodies": len(fb),
+                        "built_bodies": len(built),
+                        "matched": names.matched,
+                        "ok": ok,
+                    }
                     if not ok:
                         rec["lockstep"]["why"] = explain_mismatch(fb, built, names, groups)
-        if cli and (rec.get("status") in ("untranslated", "build-failed", "error")
-                    or (rec.get("lockstep") and not rec["lockstep"]["ok"])):
+        if cli and (
+            rec.get("status") in ("untranslated", "build-failed", "error")
+            or (rec.get("lockstep") and not rec["lockstep"]["ok"])
+        ):
             if use_frozen_state(step, cmds, mark, ctx, cli, rec):
                 checked_now = True
         if isinstance(step.get("bodies_after"), list):
-            ctx["fusion_bodies"] = _without_lost([b for b in step["bodies_after"] if b.get("solid") is not False])
+            ctx["fusion_bodies"] = _without_lost(
+                [b for b in step["bodies_after"] if b.get("solid") is not False]
+            )
             if not checked_now and ctx.get("built") is not None:
                 # No build at this step, but Fusion may have renamed a body or moved it into
                 # a component: pair the names again against what stands in the rebuild.
@@ -359,8 +401,9 @@ def translate(doc, with_constraints=False, cli=None):
         kept, source = marker
         rolled = {"fusion_steps_kept": kept, "fusion_steps": len(steps), "source": source}
         if cli:
-            res, err = (_cli_json(cli, ["eval"], cmds[:cmd_end[kept - 1]]) if kept
-                        else ({"timeline": []}, None))
+            res, err = (
+                _cli_json(cli, ["eval"], cmds[: cmd_end[kept - 1]]) if kept else ({"timeline": []}, None)
+            )
             if not err and isinstance(res, dict):
                 n = len(res.get("timeline") or [])
                 cmds.append({"command": "timeline.roll_to", "params": {"position": n}})
@@ -374,8 +417,9 @@ def translate(doc, with_constraints=False, cli=None):
     report = {
         "lockstep_steps": len(checked),
         "lockstep_ok": sum(1 for v in checked if v),
-        "first_divergence": next((s["name"] for s in steps
-                                  if s.get("lockstep") and not s["lockstep"]["ok"]), None),
+        "first_divergence": next(
+            (s["name"] for s in steps if s.get("lockstep") and not s["lockstep"]["ok"]), None
+        ),
         "bodies_lost_on_import": len(import_lost.get(threading.get_ident()) or []),
         "design": doc.get("name"),
         "path": doc.get("path"),
@@ -394,9 +438,12 @@ def translate(doc, with_constraints=False, cli=None):
         # too. With hidden bodies the last body comparison is the judge, not the volume.
         "fusion_hidden_bodies": sum(1 for b in ctx.get("fusion_bodies") or [] if b.get("visible") is False),
         # The last step's bodies are the design's final state only with the marker at the end.
-        "final_bodies_match": bool(ctx.get("built") is not None and ctx.get("fusion_bodies")
-                                   and not (rolled and "features_kept" not in rolled)
-                                   and match_bodies(ctx["fusion_bodies"], ctx["built"])[1]),
+        "final_bodies_match": bool(
+            ctx.get("built") is not None
+            and ctx.get("fusion_bodies")
+            and not (rolled and "features_kept" not in rolled)
+            and match_bodies(ctx["fusion_bodies"], ctx["built"])[1]
+        ),
         "body_names_shared_across_components": shared_names,
         "steps": steps,
     }
@@ -410,8 +457,14 @@ def _body_sig(cli, cmds):
     sig = []
     for b in d.get("bodies") or []:
         bb = b.get("bbox") or {}
-        sig.append((b.get("name"), b.get("volume_mm3") or 0.0, b.get("area_mm2") or 0.0,
-                    list(bb.get("min") or []) + list(bb.get("max") or [])))
+        sig.append(
+            (
+                b.get("name"),
+                b.get("volume_mm3") or 0.0,
+                b.get("area_mm2") or 0.0,
+                list(bb.get("min") or []) + list(bb.get("max") or []),
+            )
+        )
     return sorted(sig, key=lambda t: (str(t[0]), t[1]))
 
 
@@ -432,14 +485,22 @@ def _same_sig(a, b):
 def _sketch_points(cmds, i, frame, limit=3):
     """World points of what is drawn in the sketch made by command i (first few)."""
     pts = []
-    for c in cmds[i + 1:]:
+    for c in cmds[i + 1 :]:
         if not c["command"].startswith("sketch.") or c["command"] == "sketch.create":
             break
         p = c.get("params") or {}
         for q in [p.get("center")] + list((p.get("points") or [])[:1]) + [p.get("start")]:
-            if isinstance(q, (list, tuple)) and len(q) >= 2 and all(isinstance(v, (int, float)) for v in q[:2]):
-                pts.append([frame["origin"][k] + q[0] * frame["x_dir"][k] + q[1] * frame["y_dir"][k]
-                            for k in range(3)])
+            if (
+                isinstance(q, (list, tuple))
+                and len(q) >= 2
+                and all(isinstance(v, (int, float)) for v in q[:2])
+            ):
+                pts.append(
+                    [
+                        frame["origin"][k] + q[0] * frame["x_dir"][k] + q[1] * frame["y_dir"][k]
+                        for k in range(3)
+                    ]
+                )
         if len(pts) >= limit:
             break
     return pts[:limit]
@@ -448,21 +509,26 @@ def _sketch_points(cmds, i, frame, limit=3):
 def attach_faces(cmds, cli):
     """-> (commands, {"tried", "attached", ...}). The commands are the input when nothing held."""
     stats = {"tried": 0, "attached": 0}
-    cand = [i for i, c in enumerate(cmds)
-            if c["command"] == "sketch.create" and isinstance((c.get("params") or {}).get("plane"), dict)
-            and "x_dir" in c["params"]["plane"] and "face" not in c["params"]["plane"]
-            and len(c["params"]) == 1]
-    if not cand or not any(not c["command"].startswith("sketch.") for c in cmds[:cand[-1]]):
+    cand = [
+        i
+        for i, c in enumerate(cmds)
+        if c["command"] == "sketch.create"
+        and isinstance((c.get("params") or {}).get("plane"), dict)
+        and "x_dir" in c["params"]["plane"]
+        and "face" not in c["params"]["plane"]
+        and len(c["params"]) == 1
+    ]
+    if not cand or not any(not c["command"].startswith("sketch.") for c in cmds[: cand[-1]]):
         return cmds, stats
     if len(cand) > FACE_ATTACH_MAX:
-        stats["skipped"] = "{} sketches".format(len(cand))
+        stats["skipped"] = f"{len(cand)} sketches"
         return cmds, stats
     t0 = time.time()
     before = _body_sig(cli, cmds)
     if before is None:
         return cmds, stats
     if time.time() - t0 > FACE_ATTACH_BUDGET_S / 6.0:
-        stats["skipped"] = "build takes {:.0f} s".format(time.time() - t0)
+        stats["skipped"] = f"build takes {time.time() - t0:.0f} s"
         return cmds, stats
     new = [dict(c) for c in cmds]
     why = collections.Counter()
@@ -475,15 +541,18 @@ def attach_faces(cmds, cli):
             stats["out_of_time"] = True
             break
         if not any(not c["command"].startswith("sketch.") for c in new[:i]):
-            continue                      # nothing built yet: there is no face to sit on
+            continue  # nothing built yet: there is no face to sit on
         fr = new[i]["params"]["plane"]
         xf, yf, of = fr["x_dir"], fr["y_dir"], fr.get("origin") or [0.0, 0.0, 0.0]
         nf = _cross(xf, yf)
         stats["tried"] += 1
         # which faces lie in the sketch's plane and look the same way: ask for the bodies there
         # are at this point of the script, then for their faces
-        res, err = _cli_json(cli, ["run", "--results"],
-                             new[:i] + [{"command": "inspect.measure", "params": {"names_only": True}}])
+        res, err = _cli_json(
+            cli,
+            ["run", "--results"],
+            new[:i] + [{"command": "inspect.measure", "params": {"names_only": True}}],
+        )
         try:
             bodies = [b["name"] for b in res[-1]["bodies"]][:40]
         except Exception:
@@ -491,15 +560,18 @@ def attach_faces(cmds, cli):
             continue
         if not bodies:
             continue
-        res, err = _cli_json(cli, ["run", "--results"], new[:i] + [
-            {"command": "model.faces", "params": {"body": b}} for b in bodies])
+        res, err = _cli_json(
+            cli,
+            ["run", "--results"],
+            new[:i] + [{"command": "model.faces", "params": {"body": b}} for b in bodies],
+        )
         if err or not isinstance(res, list):
             why[re.sub(r"step \d+ ", "", str(err or "no face list"))[:200]] += 1
             continue
         near = _sketch_points(new, i, fr, 8) or [list(of)]
         mid = [sum(q[k] for q in near) / len(near) for k in range(3)]
         faces = []
-        for rb in res[-len(bodies):]:
+        for rb in res[-len(bodies) :]:
             for f in (rb or {}).get("faces") or []:
                 n, q = f.get("plane_normal"), f.get("point")
                 if not n or not q or _dot(n, nf) < 0.999999:
@@ -513,9 +585,15 @@ def attach_faces(cmds, cli):
             continue
         faces.sort(key=lambda t: t[0])
         for _d, body, f in faces[:2]:
-            probe = new[:i] + [{"command": "sketch.create",
-                                "params": {"plane": {"face": f["point"], "body": body, "index": f["index"]},
-                                           "project_edges": False}}]
+            probe = new[:i] + [
+                {
+                    "command": "sketch.create",
+                    "params": {
+                        "plane": {"face": f["point"], "body": body, "index": f["index"]},
+                        "project_edges": False,
+                    },
+                }
+            ]
             res1, err = _cli_json(cli, ["run", "--results"], probe)
             if err or not isinstance(res1, list) or not isinstance(res1[-1], dict):
                 why[re.sub(r"step \d+ ", "", str(err or "no reply"))[:200]] += 1
@@ -524,8 +602,11 @@ def attach_faces(cmds, cli):
                 why["attachment: {}".format(res1[-1].get("attachment"))] += 1
                 continue
             sid = res1[-1]["sketch"]
-            res2, err = _cli_json(cli, ["run", "--results"],
-                                  probe + [{"command": "timeline.inspect", "params": {"feature": sid}}])
+            res2, err = _cli_json(
+                cli,
+                ["run", "--results"],
+                probe + [{"command": "timeline.inspect", "params": {"feature": sid}}],
+            )
             if err or not isinstance(res2, list):
                 why[re.sub(r"step \d+ ", "", str(err or "no reply"))[:200]] += 1
                 continue
@@ -540,10 +621,17 @@ def attach_faces(cmds, cli):
             if _dot(nf, na) < 0.999999 or abs(_dot(d, na)) > 1e-6:
                 why["other side of the face" if _dot(nf, na) < 0 else "not this plane"] += 1
                 continue
-            edit = {"command": "timeline.edit", "params": {"feature": sid, "set": {
-                "plane.anchor.x_axis": [round(_dot(xf, xa), 12), round(_dot(xf, ya), 12)],
-                "plane.anchor.coordinates": [round(_dot(d, xa), 9), round(_dot(d, ya), 9)]}}}
-            trial = new[:i] + [probe[-1], edit] + new[i + 1:]
+            edit = {
+                "command": "timeline.edit",
+                "params": {
+                    "feature": sid,
+                    "set": {
+                        "plane.anchor.x_axis": [round(_dot(xf, xa), 12), round(_dot(xf, ya), 12)],
+                        "plane.anchor.coordinates": [round(_dot(d, xa), 9), round(_dot(d, ya), 9)],
+                    },
+                },
+            }
+            trial = new[:i] + [probe[-1], edit] + new[i + 1 :]
             # each attachment on its own must leave the bodies as they were (one that does not
             # used to take all the others of the design down with it)
             if not _same_sig(before, _body_sig(cli, trial)):
@@ -571,8 +659,7 @@ def one(path, out_path, cli, do_verify, with_constraints=False, export_step=None
     lockstep_stats.pop(threading.get_ident(), None)
     end_session()
     doc["_dir"] = os.path.dirname(os.path.abspath(path))
-    script, report = translate(doc, with_constraints,
-                               cli if cli and os.path.exists(cli) else None)
+    script, report = translate(doc, with_constraints, cli if cli and os.path.exists(cli) else None)
     # Crosslink 2026-11-15 (evening): a design without a timeline (direct modelling, or an
     # imported file kept as it came) has no history in Fusion either, and one with mesh
     # features has a timeline Fusion cannot be rolled back through, so none of its steps
@@ -591,8 +678,11 @@ def one(path, out_path, cli, do_verify, with_constraints=False, export_step=None
     if doc.get("mesh_base"):
         report["mesh_base"] = doc["mesh_base"]
     final = os.path.join(doc["_dir"], (doc.get("final_state") or {}).get("file") or "")
-    whole = final if (doc.get("final_state") or {}).get("file") and os.path.exists(final) else \
-        (export_step if export_step and os.path.exists(export_step) else None)
+    whole = (
+        final
+        if (doc.get("final_state") or {}).get("file") and os.path.exists(final)
+        else (export_step if export_step and os.path.exists(export_step) else None)
+    )
     if whole and (not doc.get("timeline") or doc.get("rollback_skipped")):
         fb = doc.get("final_bodies")
         # Crosslink 2026-11-16: a design of mesh bodies only has a final STEP file without a
@@ -608,10 +698,12 @@ def one(path, out_path, cli, do_verify, with_constraints=False, export_step=None
         if whole == final and isinstance(doc.get("final_meshes"), list):
             report["import_meshes"] = {"fusion": len(doc["final_meshes"]), "inserted": meshes_wanted}
         script = {"commands": cmds}
-        report.update(direct_import=True, commands=len(cmds),
-                      import_source="final state" if whole == final else "safety export",
-                      no_history_because=doc.get("timeline_error") or doc.get("rollback_skipped")
-                      or "empty timeline")
+        report.update(
+            direct_import=True,
+            commands=len(cmds),
+            import_source="final state" if whole == final else "safety export",
+            no_history_because=doc.get("timeline_error") or doc.get("rollback_skipped") or "empty timeline",
+        )
         if not doc.get("timeline"):
             report["coverage"] = 1.0
         if whole == final and isinstance(fb, list) and cli and os.path.exists(cli) and cmds:
@@ -628,25 +720,38 @@ def one(path, out_path, cli, do_verify, with_constraints=False, export_step=None
                     used = {b for pr in names.pairs or [] if pr for b in pr}
                     f_left = [b for k, b in enumerate(fb) if not (names.pairs or [None] * len(fb))[k]]
                     s_left = [b for b in built if b.get("name") not in used]
-                    if (f_left and len(f_left) == len(s_left)
-                            and all(b.get("solid") is False for b in f_left)
-                            and all(not (b.get("bbox") or {}).get("min") for b in s_left)):
+                    if (
+                        f_left
+                        and len(f_left) == len(s_left)
+                        and all(b.get("solid") is False for b in f_left)
+                        and all(not (b.get("bbox") or {}).get("min") for b in s_left)
+                    ):
                         ok, unmeasured = True, len(f_left)
                 if not ok:
                     report["import_why"] = explain_mismatch(fb, built, names, _g)
-                report["import_bodies"] = {"fusion": len(fb), "built": len(built),
-                                           "matched": names.matched, "ok": ok}
+                report["import_bodies"] = {
+                    "fusion": len(fb),
+                    "built": len(built),
+                    "matched": names.matched,
+                    "ok": ok,
+                }
                 if unmeasured:
                     report["import_bodies"]["surface_bodies_unmeasured"] = unmeasured
 
-    if (FACE_ATTACH and cli and os.path.exists(cli) and not report.get("direct_import")
-            and isinstance(script, dict) and script.get("commands")):
+    if (
+        FACE_ATTACH
+        and cli
+        and os.path.exists(cli)
+        and not report.get("direct_import")
+        and isinstance(script, dict)
+        and script.get("commands")
+    ):
         try:
             script["commands"], fa = attach_faces(script["commands"], cli)
             if fa.get("tried") or fa.get("skipped"):
                 report["face_sketches"] = fa
         except Exception as e:
-            report["face_sketches"] = {"error": "{}: {}".format(type(e).__name__, e)}
+            report["face_sketches"] = {"error": f"{type(e).__name__}: {e}"}
 
     os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
     with open(out_path, "w", encoding="utf-8") as fh:
@@ -665,17 +770,36 @@ def one(path, out_path, cli, do_verify, with_constraints=False, export_step=None
                 # Crosslink 2026-11-16: --results instead of --quiet: file.insert_step answers
                 # with warnings (a body imported as surfaces, a body left out and why), which
                 # are SolidCraft's own reasons for an import that differs from Fusion.
-                r = subprocess.run([cli, "run", os.path.abspath(out_path), "--save", os.path.abspath(sc_path),
-                                    "--results"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600,
-                                   cwd=os.path.dirname(cli) or None)
+                r = subprocess.run(
+                    [cli, "run", os.path.abspath(out_path), "--save", os.path.abspath(sc_path), "--results"],
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=600,
+                    cwd=os.path.dirname(cli) or None,
+                )
                 if r.returncode != 0 and not os.path.exists(sc_path):
                     # SolidCraft writes nothing when a feature fails on replay; keep the design
                     # anyway (the bodies are what was measured) and say so in the report.
                     report["sc_replay_errors"] = (r.stderr or "").strip()[:800]
-                    r = subprocess.run([cli, "run", os.path.abspath(out_path), "--save",
-                                        os.path.abspath(sc_path), "--results", "--allow-errors"],
-                                       capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600,
-                                       cwd=os.path.dirname(cli) or None)
+                    r = subprocess.run(
+                        [
+                            cli,
+                            "run",
+                            os.path.abspath(out_path),
+                            "--save",
+                            os.path.abspath(sc_path),
+                            "--results",
+                            "--allow-errors",
+                        ],
+                        capture_output=True,
+                        text=True,
+                        encoding="utf-8",
+                        errors="replace",
+                        timeout=600,
+                        cwd=os.path.dirname(cli) or None,
+                    )
                 warned = []
                 try:
                     results = json.loads(r.stdout)
@@ -683,16 +807,21 @@ def one(path, out_path, cli, do_verify, with_constraints=False, export_step=None
                     results = []
                 for k, res in enumerate(results if isinstance(results, list) else []):
                     if isinstance(res, dict) and res.get("warnings"):
-                        warned.append({"command": k, "file": os.path.basename(res.get("path") or ""),
-                                       "count": len(res["warnings"]),
-                                       "warnings": [str(w)[:400] for w in res["warnings"][:8]]})
+                        warned.append(
+                            {
+                                "command": k,
+                                "file": os.path.basename(res.get("path") or ""),
+                                "count": len(res["warnings"]),
+                                "warnings": [str(w)[:400] for w in res["warnings"][:8]],
+                            }
+                        )
                 if warned:
                     report["import_warnings"] = warned
             except Exception:
                 pass
             report["sc_file"] = os.path.basename(sc_path) if os.path.exists(sc_path) else None
         elif os.path.exists(sc_path):
-            os.remove(sc_path)      # a design file from an earlier run that no longer builds
+            os.remove(sc_path)  # a design file from an earlier run that no longer builds
         with open(os.path.splitext(out_path)[0] + ".coverage.json", "w", encoding="utf-8") as fh:
             json.dump(report, fh, indent=2)
     if lockstep_stats.get(threading.get_ident()):

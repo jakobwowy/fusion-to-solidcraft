@@ -57,11 +57,7 @@ def _files(root):
             rel = os.path.relpath(os.path.join(d, n), root)
             if n.endswith(".coverage.json"):
                 cover[rel[: -len(".coverage.json")]] = os.path.join(d, n)
-            elif (
-                n.endswith(".json")
-                and not n.endswith(NOT_SCRIPTS)
-                and n not in NOT_SCRIPT_NAMES
-            ):
+            elif n.endswith(".json") and not n.endswith(NOT_SCRIPTS) and n not in NOT_SCRIPT_NAMES:
                 scripts[rel[: -len(".json")]] = os.path.join(d, n)
     return scripts, cover
 
@@ -88,9 +84,7 @@ def _worse(a, b):
     if b["translated"] < a["translated"]:
         why.append("translated {} -> {}".format(a["translated"], b["translated"]))
     if b["lockstep_ok"] < a["lockstep_ok"]:
-        why.append(
-            "lockstep matches {} -> {}".format(a["lockstep_ok"], b["lockstep_ok"])
-        )
+        why.append("lockstep matches {} -> {}".format(a["lockstep_ok"], b["lockstep_ok"]))
     if a["final_match"] and not b["final_match"]:
         why.append("final bodies no longer match Fusion")
     return why

@@ -8,12 +8,14 @@ from f2s.config import BODY_VOLUME_FLOOR_MM3, IMPORT_VOLUME_TOL
 from f2s.state import import_lost, vol_offset
 from f2s.verify.session import _cli_json
 
+
 class Names(dict):
     """Fusion body name -> rebuilt body name. `matched` counts paired Fusion bodies, which is
     more than the entries when Fusion has two bodies of one name in one component (a split
     leaves "Body1" and "Body1"); the name then stands for the one paired last."""
+
     matched = 0
-    pairs = None    # per Fusion body, in list order: the rebuilt bodies paired with it, or None
+    pairs = None  # per Fusion body, in list order: the rebuilt bodies paired with it, or None
 
 
 def _sv(sb):
@@ -42,8 +44,7 @@ def match_bodies(fusion, built, fresh=()):
             sbb = sb.get("bbox") or {}
             if not sbb.get("min"):
                 continue
-            d = max(max(abs(sbb["min"][k] - bb[0][k]), abs(sbb["max"][k] - bb[1][k]))
-                    for k in range(3))
+            d = max(max(abs(sbb["min"][k] - bb[0][k]), abs(sbb["max"][k] - bb[1][k])) for k in range(3))
             sv = _sv(sb)
             if d > 1e-3 * size + 1e-3:
                 continue
@@ -83,8 +84,7 @@ def match_bodies(fusion, built, fresh=()):
             vt = IMPORT_VOLUME_TOL if sb.get("name") in fresh else 2e-3
             if abs(sv - vol) > max(vt * abs(vol), BODY_VOLUME_FLOOR_MM3):
                 continue
-            if not all(sbb["min"][k] >= bb[0][k] - tol and sbb["max"][k] <= bb[1][k] + tol
-                       for k in range(3)):
+            if not all(sbb["min"][k] >= bb[0][k] - tol and sbb["max"][k] <= bb[1][k] + tol for k in range(3)):
                 continue
             d = max(abs(sc[k] - com[k]) for k in range(3))
             # 19 Nov: Fusion's centre of mass is not exact (a lead screw nut turned 45
@@ -117,8 +117,7 @@ def match_bodies(fusion, built, fresh=()):
             sbb = sb.get("bbox") or {}
             if sb.get("name") in used or not sbb.get("min"):
                 continue
-            if all(sbb["min"][k] >= bb[0][k] - tol and sbb["max"][k] <= bb[1][k] + tol
-                   for k in range(3)):
+            if all(sbb["min"][k] >= bb[0][k] - tol and sbb["max"][k] <= bb[1][k] + tol for k in range(3)):
                 inside.append(sb)
         if len(inside) < 2:
             continue
@@ -127,15 +126,16 @@ def match_bodies(fusion, built, fresh=()):
             total = sum(sb.get("volume_mm3") or 0 for sb in group)
             lo = [min(sb["bbox"]["min"][k] for sb in group) for k in range(3)]
             hi = [max(sb["bbox"]["max"][k] for sb in group) for k in range(3)]
-            return (all(abs(lo[k] - bb[0][k]) <= tol and abs(hi[k] - bb[1][k]) <= tol
-                        for k in range(3))
-                    and abs(total - vol) <= max(2e-3 * abs(vol), BODY_VOLUME_FLOOR_MM3))
+            return all(
+                abs(lo[k] - bb[0][k]) <= tol and abs(hi[k] - bb[1][k]) <= tol for k in range(3)
+            ) and abs(total - vol) <= max(2e-3 * abs(vol), BODY_VOLUME_FLOOR_MM3)
 
         fits = whole(inside)
         if not fits and len(inside) <= 12:
             # Crosslink 2026-11-16: lumps of a neighbouring body can lie inside this body's
             # extent as well (two mirrored halves overlap); look for the lumps that make it up.
             import itertools
+
             for n in range(len(inside) - 1, 1, -1):
                 hit = next((g for g in itertools.combinations(inside, n) if whole(g)), None)
                 if hit:
@@ -164,36 +164,54 @@ def explain_mismatch(fusion, built, names, groups):
         if pairs[fi] or not fb.get("bbox_mm"):
             continue
         if fb.get("solid") is False and not left:
-            out.append("{} ({}): surface body, not in what the STEP import brought in".format(
-                fb.get("name"), fb.get("component")))
+            out.append(
+                "{} ({}): surface body, not in what the STEP import brought in".format(
+                    fb.get("name"), fb.get("component")
+                )
+            )
             if len(out) >= 3:
                 break
             continue
         bb, vol = fb["bbox_mm"], fb.get("volume_mm3") or 0.0
         best = None
         for sb in left:
-            d = max(max(abs(sb["bbox"]["min"][k] - bb[0][k]), abs(sb["bbox"]["max"][k] - bb[1][k]))
-                    for k in range(3))
+            d = max(
+                max(abs(sb["bbox"]["min"][k] - bb[0][k]), abs(sb["bbox"]["max"][k] - bb[1][k]))
+                for k in range(3)
+            )
             if best is None or d < best[0]:
                 best = (d, sb)
         if best is None:
             out.append("{}: no rebuilt body left for it".format(fb.get("name")))
         else:
             sv = best[1].get("volume_mm3") or 0.0
-            out.append("{}: nearest is {}, extent off by {:.3f} mm, volume {:.3f} vs {:.3f} mm3 ({:+.2f} %)".format(
-                fb.get("name"), best[1].get("name"), best[0], sv, vol,
-                (sv - vol) / vol * 100.0 if vol else 0.0))
+            out.append(
+                "{}: nearest is {}, extent off by {:.3f} mm, volume {:.3f} vs {:.3f} mm3 ({:+.2f} %)".format(
+                    fb.get("name"),
+                    best[1].get("name"),
+                    best[0],
+                    sv,
+                    vol,
+                    (sv - vol) / vol * 100.0 if vol else 0.0,
+                )
+            )
         if len(out) >= 3:
             break
     extra = len(built) - len(used)
     if extra > 0 and len(out) < 3:
-        out.append("{} rebuilt bodies have no Fusion partner".format(extra))
+        out.append(f"{extra} rebuilt bodies have no Fusion partner")
     return out
 
 
 def _sig(b):
-    return (b.get("faces"), round(b.get("volume_mm3") or 0.0, 4), round(b.get("area_mm2") or 0.0, 4),
-            tuple(round(v, 5) for c in (b.get("bbox_mm") or []) for v in c))
+    return (
+        b.get("faces"),
+        round(b.get("volume_mm3") or 0.0, 4),
+        round(b.get("area_mm2") or 0.0, 4),
+        tuple(round(v, 5) for c in (b.get("bbox_mm") or []) for v in c),
+    )
+
+
 _IMPORT_LOSS = re.compile(r"^solid '(.*)': (?:not imported|left out):")
 
 

@@ -36,63 +36,139 @@ def sketch_rect(w, h, name="Sketch1", x0=0.0, y0=0.0):
     return {
         "name": name,
         "plane": {"name": "XY", "kind": "ConstructionPlane"},
-        "curves": [{"type": "line", "construction": False,
-                    "start": c[i], "end": c[(i + 1) % 4]} for i in range(4)],
-        "constraints": [], "dimensions": [], "profile_count": 1,
+        "curves": [
+            {"type": "line", "construction": False, "start": c[i], "end": c[(i + 1) % 4]} for i in range(4)
+        ],
+        "constraints": [],
+        "dimensions": [],
+        "profile_count": 1,
     }
 
 
 def design(name, params, timeline):
-    return {"name": name, "id": name, "version": 1, "path": "Golden/" + name,
-            "units": "mm", "parameters": params, "timeline": timeline,
-            "components": [], "stats": {}}
+    return {
+        "name": name,
+        "id": name,
+        "version": 1,
+        "path": "Golden/" + name,
+        "units": "mm",
+        "parameters": params,
+        "timeline": timeline,
+        "components": [],
+        "stats": {},
+    }
 
 
 def case_rounded_plate():
     W, H, T, R = 60.0, 40.0, 12.0, 5.0
-    doc = design("RoundedPlate", [
-        {"name": "plate_t", "expression": "12 mm", "unit": "mm", "value": 1.2, "comment": ""},
-        {"name": "corner_r", "expression": "5 mm", "unit": "mm", "value": 0.5, "comment": ""}], [
-        {"index": 0, "name": "Sketch1", "entity": "Sketch", "suppressed": False,
-         "sketch": sketch_rect(W, H)},
-        {"index": 1, "name": "Extrude1", "entity": "ExtrudeFeature", "suppressed": False,
-         "distance": {"expression": "plate_t", "value_mm": T}, "operation": "3",
-         "profiles": [{"sketch": "Sketch1", "point": [W / 2, H / 2], "area_mm2": W * H}]},
-        {"index": 2, "name": "Fillet1", "entity": "FilletFeature", "suppressed": False,
-         "radius": {"expression": "corner_r", "value_mm": R}, "edge_count": 4,
-         "edge_points": [[0, 0, T / 2], [W, 0, T / 2], [W, H, T / 2], [0, H, T / 2]]}])
+    doc = design(
+        "RoundedPlate",
+        [
+            {"name": "plate_t", "expression": "12 mm", "unit": "mm", "value": 1.2, "comment": ""},
+            {"name": "corner_r", "expression": "5 mm", "unit": "mm", "value": 0.5, "comment": ""},
+        ],
+        [
+            {
+                "index": 0,
+                "name": "Sketch1",
+                "entity": "Sketch",
+                "suppressed": False,
+                "sketch": sketch_rect(W, H),
+            },
+            {
+                "index": 1,
+                "name": "Extrude1",
+                "entity": "ExtrudeFeature",
+                "suppressed": False,
+                "distance": {"expression": "plate_t", "value_mm": T},
+                "operation": "3",
+                "profiles": [{"sketch": "Sketch1", "point": [W / 2, H / 2], "area_mm2": W * H}],
+            },
+            {
+                "index": 2,
+                "name": "Fillet1",
+                "entity": "FilletFeature",
+                "suppressed": False,
+                "radius": {"expression": "corner_r", "value_mm": R},
+                "edge_count": 4,
+                "edge_points": [[0, 0, T / 2], [W, 0, T / 2], [W, H, T / 2], [0, H, T / 2]],
+            },
+        ],
+    )
     vol = W * H * T - 4 * (R * R - math.pi * R * R / 4) * T
     return doc, vol, 3
 
 
 def case_chamfered_block():
     W, H, T, D = 50.0, 30.0, 20.0, 3.0
-    doc = design("ChamferedBlock", [
-        {"name": "ch", "expression": "3 mm", "unit": "mm", "value": 0.3, "comment": ""}], [
-        {"index": 0, "name": "Sketch1", "entity": "Sketch", "suppressed": False,
-         "sketch": sketch_rect(W, H)},
-        {"index": 1, "name": "Extrude1", "entity": "ExtrudeFeature", "suppressed": False,
-         "distance": {"expression": "20 mm", "value_mm": T}, "operation": "3",
-         "profiles": [{"sketch": "Sketch1", "point": [W / 2, H / 2], "area_mm2": W * H}]},
-        {"index": 2, "name": "Chamfer1", "entity": "ChamferFeature", "suppressed": False,
-         "distance": {"expression": "ch", "value_mm": D}, "edge_count": 4,
-         "edge_points": [[0, 0, T / 2], [W, 0, T / 2], [W, H, T / 2], [0, H, T / 2]]}])
+    doc = design(
+        "ChamferedBlock",
+        [{"name": "ch", "expression": "3 mm", "unit": "mm", "value": 0.3, "comment": ""}],
+        [
+            {
+                "index": 0,
+                "name": "Sketch1",
+                "entity": "Sketch",
+                "suppressed": False,
+                "sketch": sketch_rect(W, H),
+            },
+            {
+                "index": 1,
+                "name": "Extrude1",
+                "entity": "ExtrudeFeature",
+                "suppressed": False,
+                "distance": {"expression": "20 mm", "value_mm": T},
+                "operation": "3",
+                "profiles": [{"sketch": "Sketch1", "point": [W / 2, H / 2], "area_mm2": W * H}],
+            },
+            {
+                "index": 2,
+                "name": "Chamfer1",
+                "entity": "ChamferFeature",
+                "suppressed": False,
+                "distance": {"expression": "ch", "value_mm": D},
+                "edge_count": 4,
+                "edge_points": [[0, 0, T / 2], [W, 0, T / 2], [W, H, T / 2], [0, H, T / 2]],
+            },
+        ],
+    )
     vol = W * H * T - 4 * (D * D / 2) * T
     return doc, vol, 3
 
 
 def case_shelled_box():
     S, T, TH = 40.0, 30.0, 2.0
-    doc = design("ShelledBox", [
-        {"name": "wall", "expression": "2 mm", "unit": "mm", "value": 0.2, "comment": ""}], [
-        {"index": 0, "name": "Sketch1", "entity": "Sketch", "suppressed": False,
-         "sketch": sketch_rect(S, S)},
-        {"index": 1, "name": "Extrude1", "entity": "ExtrudeFeature", "suppressed": False,
-         "distance": {"expression": "30 mm", "value_mm": T}, "operation": "3",
-         "profiles": [{"sketch": "Sketch1", "point": [S / 2, S / 2], "area_mm2": S * S}]},
-        {"index": 2, "name": "Shell1", "entity": "ShellFeature", "suppressed": False,
-         "thickness": {"expression": "wall", "value_mm": TH},
-         "face_count": 1, "face_points": [[S / 2, S / 2, T]]}])
+    doc = design(
+        "ShelledBox",
+        [{"name": "wall", "expression": "2 mm", "unit": "mm", "value": 0.2, "comment": ""}],
+        [
+            {
+                "index": 0,
+                "name": "Sketch1",
+                "entity": "Sketch",
+                "suppressed": False,
+                "sketch": sketch_rect(S, S),
+            },
+            {
+                "index": 1,
+                "name": "Extrude1",
+                "entity": "ExtrudeFeature",
+                "suppressed": False,
+                "distance": {"expression": "30 mm", "value_mm": T},
+                "operation": "3",
+                "profiles": [{"sketch": "Sketch1", "point": [S / 2, S / 2], "area_mm2": S * S}],
+            },
+            {
+                "index": 2,
+                "name": "Shell1",
+                "entity": "ShellFeature",
+                "suppressed": False,
+                "thickness": {"expression": "wall", "value_mm": TH},
+                "face_count": 1,
+                "face_points": [[S / 2, S / 2, T]],
+            },
+        ],
+    )
     inner = (S - 2 * TH) ** 2 * (T - TH)
     return doc, S * S * T - inner, 3
 
@@ -100,31 +176,67 @@ def case_shelled_box():
 def case_parametric_rebuild():
     """The point of the whole exercise: the rebuilt part must still be driven by parameters."""
     W, H = 50.0, 25.0
-    doc = design("ParametricPlate", [
-        {"name": "thk", "expression": "8 mm", "unit": "mm", "value": 0.8, "comment": ""}], [
-        {"index": 0, "name": "Sketch1", "entity": "Sketch", "suppressed": False,
-         "sketch": sketch_rect(W, H)},
-        {"index": 1, "name": "Extrude1", "entity": "ExtrudeFeature", "suppressed": False,
-         "distance": {"expression": "thk", "value_mm": 8.0}, "operation": "3",
-         "profiles": [{"sketch": "Sketch1", "point": [W / 2, H / 2], "area_mm2": W * H}]}])
+    doc = design(
+        "ParametricPlate",
+        [{"name": "thk", "expression": "8 mm", "unit": "mm", "value": 0.8, "comment": ""}],
+        [
+            {
+                "index": 0,
+                "name": "Sketch1",
+                "entity": "Sketch",
+                "suppressed": False,
+                "sketch": sketch_rect(W, H),
+            },
+            {
+                "index": 1,
+                "name": "Extrude1",
+                "entity": "ExtrudeFeature",
+                "suppressed": False,
+                "distance": {"expression": "thk", "value_mm": 8.0},
+                "operation": "3",
+                "profiles": [{"sketch": "Sketch1", "point": [W / 2, H / 2], "area_mm2": W * H}],
+            },
+        ],
+    )
     return doc, W * H * 8.0, 2
 
 
 def case_negative_controls():
     """A feature with no mapping and a suppressed one must both be reported, not absorbed."""
     W, H = 30.0, 20.0
-    doc = design("NegativeControls", [], [
-        {"index": 0, "name": "Sketch1", "entity": "Sketch", "suppressed": False,
-         "sketch": sketch_rect(W, H)},
-        {"index": 1, "name": "Extrude1", "entity": "ExtrudeFeature", "suppressed": False,
-         "distance": {"expression": "10 mm", "value_mm": 10.0}, "operation": "3",
-         "profiles": [{"sketch": "Sketch1", "point": [W / 2, H / 2], "area_mm2": W * H}]},
-        {"index": 2, "name": "Loft1", "entity": "LoftFeature", "suppressed": False},
-        {"index": 3, "name": "Fillet_off", "entity": "FilletFeature", "suppressed": True,
-         "radius": {"expression": "2 mm", "value_mm": 2.0},
-         "edge_points": [[0, 0, 5]], "edge_count": 1}])
+    doc = design(
+        "NegativeControls",
+        [],
+        [
+            {
+                "index": 0,
+                "name": "Sketch1",
+                "entity": "Sketch",
+                "suppressed": False,
+                "sketch": sketch_rect(W, H),
+            },
+            {
+                "index": 1,
+                "name": "Extrude1",
+                "entity": "ExtrudeFeature",
+                "suppressed": False,
+                "distance": {"expression": "10 mm", "value_mm": 10.0},
+                "operation": "3",
+                "profiles": [{"sketch": "Sketch1", "point": [W / 2, H / 2], "area_mm2": W * H}],
+            },
+            {"index": 2, "name": "Loft1", "entity": "LoftFeature", "suppressed": False},
+            {
+                "index": 3,
+                "name": "Fillet_off",
+                "entity": "FilletFeature",
+                "suppressed": True,
+                "radius": {"expression": "2 mm", "value_mm": 2.0},
+                "edge_points": [[0, 0, 5]],
+                "edge_count": 1,
+            },
+        ],
+    )
     return doc, W * H * 10.0, 2  # only sketch+extrude should translate
-
 
 
 def case_constrained_sketch():
@@ -133,7 +245,7 @@ def case_constrained_sketch():
     sk = sketch_rect(W, H)
     # Tokens are what tie a constraint back to its curves; Fusion supplies them per entity.
     for i, c in enumerate(sk["curves"]):
-        c["token"] = "tok%d" % i
+        c["token"] = f"tok{i}"
     sk["constraints"] = [
         {"type": "parallel", "refs": ["tok0", "tok2"]},
         {"type": "parallel", "refs": ["tok1", "tok3"]},
@@ -142,12 +254,22 @@ def case_constrained_sketch():
     sk["dimensions"] = [
         {"type": "linear", "expression": "plate_w", "value_mm": W, "refs": ["tok0"]},
     ]
-    doc = design("ConstrainedSketch", [
-        {"name": "plate_w", "expression": "45 mm", "unit": "mm", "value": 4.5, "comment": ""}], [
-        {"index": 0, "name": "Sketch1", "entity": "Sketch", "suppressed": False, "sketch": sk},
-        {"index": 1, "name": "Extrude1", "entity": "ExtrudeFeature", "suppressed": False,
-         "distance": {"expression": "10 mm", "value_mm": T}, "operation": "3",
-         "profiles": [{"sketch": "Sketch1", "point": [W / 2, H / 2], "area_mm2": W * H}]}])
+    doc = design(
+        "ConstrainedSketch",
+        [{"name": "plate_w", "expression": "45 mm", "unit": "mm", "value": 4.5, "comment": ""}],
+        [
+            {"index": 0, "name": "Sketch1", "entity": "Sketch", "suppressed": False, "sketch": sk},
+            {
+                "index": 1,
+                "name": "Extrude1",
+                "entity": "ExtrudeFeature",
+                "suppressed": False,
+                "distance": {"expression": "10 mm", "value_mm": T},
+                "operation": "3",
+                "profiles": [{"sketch": "Sketch1", "point": [W / 2, H / 2], "area_mm2": W * H}],
+            },
+        ],
+    )
     return doc, W * H * T, 2
 
 
@@ -158,22 +280,58 @@ def case_start_at_face():
     """
     S, T, B, H = 40.0, 10.0, 10.0, 5.0
     boss = sketch_rect(B, B, name="Sketch2", x0=(S - B) / 2, y0=(S - B) / 2)
-    doc = design("StartAtFace", [], [
-        {"index": 0, "name": "Sketch1", "entity": "Sketch", "suppressed": False,
-         "sketch": sketch_rect(S, S)},
-        {"index": 1, "name": "Extrude1", "entity": "ExtrudeFeature", "suppressed": False,
-         "distance": {"expression": "10 mm", "value_mm": T}, "operation": "3",
-         "profiles": [{"sketch": "Sketch1", "point": [S / 2, S / 2], "area_mm2": S * S}]},
-        {"index": 2, "name": "Sketch2", "entity": "Sketch", "suppressed": False, "sketch": boss},
-        {"index": 3, "name": "Extrude2", "entity": "ExtrudeFeature", "suppressed": False,
-         "distance": {"expression": "5 mm", "value_mm": H}, "operation": "0",
-         "start_definition": "FromEntityStartDefinition",
-         "start_offset": {"expression": "0.00 mm", "value_mm": 0.0},
-         "profiles": [{"sketch": "Sketch2", "point": [S / 2, S / 2], "area_mm2": B * B}],
-         "x": {"props": {"startExtent": {"_": "object", "type": "FromEntityStartDefinition",
-                                         "entity": {"_": "face", "face": {"surface": {
-                                             "type": "Plane", "origin": [S / 2, S / 2, T],
-                                             "normal": [0.0, 0.0, 1.0]}}}}}}}])
+    doc = design(
+        "StartAtFace",
+        [],
+        [
+            {
+                "index": 0,
+                "name": "Sketch1",
+                "entity": "Sketch",
+                "suppressed": False,
+                "sketch": sketch_rect(S, S),
+            },
+            {
+                "index": 1,
+                "name": "Extrude1",
+                "entity": "ExtrudeFeature",
+                "suppressed": False,
+                "distance": {"expression": "10 mm", "value_mm": T},
+                "operation": "3",
+                "profiles": [{"sketch": "Sketch1", "point": [S / 2, S / 2], "area_mm2": S * S}],
+            },
+            {"index": 2, "name": "Sketch2", "entity": "Sketch", "suppressed": False, "sketch": boss},
+            {
+                "index": 3,
+                "name": "Extrude2",
+                "entity": "ExtrudeFeature",
+                "suppressed": False,
+                "distance": {"expression": "5 mm", "value_mm": H},
+                "operation": "0",
+                "start_definition": "FromEntityStartDefinition",
+                "start_offset": {"expression": "0.00 mm", "value_mm": 0.0},
+                "profiles": [{"sketch": "Sketch2", "point": [S / 2, S / 2], "area_mm2": B * B}],
+                "x": {
+                    "props": {
+                        "startExtent": {
+                            "_": "object",
+                            "type": "FromEntityStartDefinition",
+                            "entity": {
+                                "_": "face",
+                                "face": {
+                                    "surface": {
+                                        "type": "Plane",
+                                        "origin": [S / 2, S / 2, T],
+                                        "normal": [0.0, 0.0, 1.0],
+                                    }
+                                },
+                            },
+                        }
+                    }
+                },
+            },
+        ],
+    )
     return doc, S * S * T + B * B * H, 4, {"min": [0, 0, 0], "max": [S, S, T + H]}
 
 
@@ -186,47 +344,99 @@ def case_zup_xz_sketch():
     W, H, T = 10.0, 2.0, 5.0
     sk = sketch_rect(W, H, x0=10.0, y0=1.0)
     sk["plane"] = {"name": "XZ", "kind": "ConstructionPlane"}
-    sk["transform"] = [-0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, -1.0, 0.0, 0.0, 0.0,
-                       0.0, 0.0, 0.0, 1.0]
-    doc = design("ZUpXZSketch", [], [
-        {"index": 0, "name": "Sketch1", "entity": "Sketch", "suppressed": False, "sketch": sk},
-        {"index": 1, "name": "Extrude1", "entity": "ExtrudeFeature", "suppressed": False,
-         "distance": {"expression": "5 mm", "value_mm": T}, "operation": "3",
-         "profiles": [{"sketch": "Sketch1", "point": [15.0, 2.0], "area_mm2": W * H}]}])
+    sk["transform"] = [-0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+    doc = design(
+        "ZUpXZSketch",
+        [],
+        [
+            {"index": 0, "name": "Sketch1", "entity": "Sketch", "suppressed": False, "sketch": sk},
+            {
+                "index": 1,
+                "name": "Extrude1",
+                "entity": "ExtrudeFeature",
+                "suppressed": False,
+                "distance": {"expression": "5 mm", "value_mm": T},
+                "operation": "3",
+                "profiles": [{"sketch": "Sketch1", "point": [15.0, 2.0], "area_mm2": W * H}],
+            },
+        ],
+    )
     return doc, W * H * T, 2, {"min": [-3, 0, -20], "max": [-1, T, -10]}
 
 
 def _hole_step(index, positions, diameter, extent, faces=None):
     """A HoleFeature record as the extractor writes it: sketch points in world millimetres."""
     items = [{"_": "sketch_point", "at": q[:2], "world": q, "sketch": "Sketch1"} for q in positions]
-    x = {"props": {
-        "type": "HoleFeature", "direction": {"_": "vector", "v": [0.0, 0.0, -1.0]},
-        "extentDefinition": extent,
-        "holeDiameter": {"_": "parameter", "expression": "{} mm".format(diameter),
-                         "value": diameter / 10.0, "unit": "mm"},
-        "holePositionDefinition": {"_": "object", "type": "SketchPointsHolePositionDefinition",
-                                   "sketchPoints": {"_": "list", "type": "ObjectCollection",
-                                                    "count": len(items), "items": items}},
-        "holeTapType": 0, "holeType": 0,
-        "position": {"_": "point", "mm": positions[0]},
-        "tipAngle": {"_": "parameter", "expression": "180.00 deg", "value": math.pi, "unit": "deg"}}}
+    x = {
+        "props": {
+            "type": "HoleFeature",
+            "direction": {"_": "vector", "v": [0.0, 0.0, -1.0]},
+            "extentDefinition": extent,
+            "holeDiameter": {
+                "_": "parameter",
+                "expression": f"{diameter} mm",
+                "value": diameter / 10.0,
+                "unit": "mm",
+            },
+            "holePositionDefinition": {
+                "_": "object",
+                "type": "SketchPointsHolePositionDefinition",
+                "sketchPoints": {
+                    "_": "list",
+                    "type": "ObjectCollection",
+                    "count": len(items),
+                    "items": items,
+                },
+            },
+            "holeTapType": 0,
+            "holeType": 0,
+            "position": {"_": "point", "mm": positions[0]},
+            "tipAngle": {"_": "parameter", "expression": "180.00 deg", "value": math.pi, "unit": "deg"},
+        }
+    }
     if faces is not None:
         x["faces"], x["face_count"] = faces, len(faces)
-    return {"index": index, "name": "Hole1", "entity": "HoleFeature", "suppressed": False,
-            "extent_definition": extent["type"], "x": x}
+    return {
+        "index": index,
+        "name": "Hole1",
+        "entity": "HoleFeature",
+        "suppressed": False,
+        "extent_definition": extent["type"],
+        "x": x,
+    }
 
 
 def case_holes_at_sketch_points():
     """One hole feature on two sketch points: both must be drilled, not only the first."""
     W, H, T, D = 60.0, 20.0, 10.0, 4.0
-    doc = design("HolesAtSketchPoints", [], [
-        {"index": 0, "name": "Sketch1", "entity": "Sketch", "suppressed": False,
-         "sketch": sketch_rect(W, H)},
-        {"index": 1, "name": "Extrude1", "entity": "ExtrudeFeature", "suppressed": False,
-         "distance": {"expression": "10 mm", "value_mm": T}, "operation": "3",
-         "profiles": [{"sketch": "Sketch1", "point": [W / 2, H / 2], "area_mm2": W * H}]},
-        _hole_step(2, [[15.0, 10.0, T], [45.0, 10.0, T]], D,
-                   {"_": "object", "type": "ThroughAllExtentDefinition"})])
+    doc = design(
+        "HolesAtSketchPoints",
+        [],
+        [
+            {
+                "index": 0,
+                "name": "Sketch1",
+                "entity": "Sketch",
+                "suppressed": False,
+                "sketch": sketch_rect(W, H),
+            },
+            {
+                "index": 1,
+                "name": "Extrude1",
+                "entity": "ExtrudeFeature",
+                "suppressed": False,
+                "distance": {"expression": "10 mm", "value_mm": T},
+                "operation": "3",
+                "profiles": [{"sketch": "Sketch1", "point": [W / 2, H / 2], "area_mm2": W * H}],
+            },
+            _hole_step(
+                2,
+                [[15.0, 10.0, T], [45.0, 10.0, T]],
+                D,
+                {"_": "object", "type": "ThroughAllExtentDefinition"},
+            ),
+        ],
+    )
     return doc, W * H * T - 2 * math.pi * (D / 2) ** 2 * T, 3
 
 
@@ -239,24 +449,73 @@ def case_hole_to_face():
     S, T, Z, D = 40.0, 20.0, 12.0, 6.0
     step_sk = sketch_rect(S / 2, S, name="Sketch2", x0=S / 2)
     step_sk["plane"] = {"name": "Plane1", "kind": "ConstructionPlane"}
-    step_sk["transform"] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, T / 10.0,
-                            0.0, 0.0, 0.0, 1.0]
-    hole_face = {"surface": {"type": "Cylinder", "origin": [10.0, 20.0, 16.0],
-                             "axis": [0.0, 0.0, -1.0], "radius_mm": D / 2},
-                 "point": [10.0 - D / 2, 20.0, 16.0],
-                 "bbox_mm": [[10.0 - D / 2, 20.0 - D / 2, Z], [10.0 + D / 2, 20.0 + D / 2, T]]}
-    doc = design("HoleToFace", [], [
-        {"index": 0, "name": "Sketch1", "entity": "Sketch", "suppressed": False,
-         "sketch": sketch_rect(S, S)},
-        {"index": 1, "name": "Extrude1", "entity": "ExtrudeFeature", "suppressed": False,
-         "distance": {"expression": "20 mm", "value_mm": T}, "operation": "3",
-         "profiles": [{"sketch": "Sketch1", "point": [S / 2, S / 2], "area_mm2": S * S}]},
-        {"index": 2, "name": "Sketch2", "entity": "Sketch", "suppressed": False, "sketch": step_sk},
-        {"index": 3, "name": "Extrude2", "entity": "ExtrudeFeature", "suppressed": False,
-         "distance": {"expression": "-8 mm", "value_mm": Z - T}, "operation": "1",
-         "profiles": [{"sketch": "Sketch2", "point": [S * 0.75, S / 2], "area_mm2": S * S / 2}]},
-        _hole_step(4, [[10.0, 20.0, T]], D, {"_": "object", "type": "OneSideToExtentDefinition",
-                                             "matchShape": False}, faces=[hole_face])])
+    step_sk["transform"] = [
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        T / 10.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+    ]
+    hole_face = {
+        "surface": {
+            "type": "Cylinder",
+            "origin": [10.0, 20.0, 16.0],
+            "axis": [0.0, 0.0, -1.0],
+            "radius_mm": D / 2,
+        },
+        "point": [10.0 - D / 2, 20.0, 16.0],
+        "bbox_mm": [[10.0 - D / 2, 20.0 - D / 2, Z], [10.0 + D / 2, 20.0 + D / 2, T]],
+    }
+    doc = design(
+        "HoleToFace",
+        [],
+        [
+            {
+                "index": 0,
+                "name": "Sketch1",
+                "entity": "Sketch",
+                "suppressed": False,
+                "sketch": sketch_rect(S, S),
+            },
+            {
+                "index": 1,
+                "name": "Extrude1",
+                "entity": "ExtrudeFeature",
+                "suppressed": False,
+                "distance": {"expression": "20 mm", "value_mm": T},
+                "operation": "3",
+                "profiles": [{"sketch": "Sketch1", "point": [S / 2, S / 2], "area_mm2": S * S}],
+            },
+            {"index": 2, "name": "Sketch2", "entity": "Sketch", "suppressed": False, "sketch": step_sk},
+            {
+                "index": 3,
+                "name": "Extrude2",
+                "entity": "ExtrudeFeature",
+                "suppressed": False,
+                "distance": {"expression": "-8 mm", "value_mm": Z - T},
+                "operation": "1",
+                "profiles": [{"sketch": "Sketch2", "point": [S * 0.75, S / 2], "area_mm2": S * S / 2}],
+            },
+            _hole_step(
+                4,
+                [[10.0, 20.0, T]],
+                D,
+                {"_": "object", "type": "OneSideToExtentDefinition", "matchShape": False},
+                faces=[hole_face],
+            ),
+        ],
+    )
     vol = S * S * T - (S / 2) * S * (T - Z) - math.pi * (D / 2) ** 2 * (T - Z)
     return doc, vol, 5
 
@@ -275,36 +534,80 @@ def case_marker_after_suppressed():
     sk3 = sketch_rect(B, B, name="Sketch3", x0=25.0, y0=25.0)
     for sk in (sk2, sk3):
         sk["plane"], sk["transform"] = dict(top), list(frame)
-    doc = design("MarkerAfterSuppressed", [], [
-        {"index": 0, "name": "Sketch1", "entity": "Sketch", "suppressed": False,
-         "sketch": sketch_rect(S, S)},
-        {"index": 1, "name": "Extrude1", "entity": "ExtrudeFeature", "suppressed": False,
-         "distance": {"expression": "10 mm", "value_mm": T}, "operation": "3",
-         "profiles": [{"sketch": "Sketch1", "point": [S / 2, S / 2], "area_mm2": S * S}]},
-        {"index": 2, "name": "Fillet_off", "entity": "FilletFeature", "suppressed": True,
-         "radius": {"expression": "2 mm", "value_mm": 2.0},
-         "edge_points": [[0, 0, 5]], "edge_count": 1},
-        {"index": 3, "name": "Sketch2", "entity": "Sketch", "suppressed": False, "sketch": sk2},
-        {"index": 4, "name": "Extrude2", "entity": "ExtrudeFeature", "suppressed": False,
-         "distance": {"expression": "5 mm", "value_mm": H}, "operation": "0",
-         "profiles": [{"sketch": "Sketch2", "point": [10.0, 10.0], "area_mm2": B * B}]},
-        {"index": 5, "name": "Sketch3", "entity": "Sketch", "suppressed": False, "sketch": sk3},
-        {"index": 6, "name": "Extrude3", "entity": "ExtrudeFeature", "suppressed": False,
-         "distance": {"expression": "5 mm", "value_mm": H}, "operation": "0",
-         "profiles": [{"sketch": "Sketch3", "point": [30.0, 30.0], "area_mm2": B * B}]}])
-    doc["marker_position"] = 4    # saved with Extrude2 and everything after it rolled back
+    doc = design(
+        "MarkerAfterSuppressed",
+        [],
+        [
+            {
+                "index": 0,
+                "name": "Sketch1",
+                "entity": "Sketch",
+                "suppressed": False,
+                "sketch": sketch_rect(S, S),
+            },
+            {
+                "index": 1,
+                "name": "Extrude1",
+                "entity": "ExtrudeFeature",
+                "suppressed": False,
+                "distance": {"expression": "10 mm", "value_mm": T},
+                "operation": "3",
+                "profiles": [{"sketch": "Sketch1", "point": [S / 2, S / 2], "area_mm2": S * S}],
+            },
+            {
+                "index": 2,
+                "name": "Fillet_off",
+                "entity": "FilletFeature",
+                "suppressed": True,
+                "radius": {"expression": "2 mm", "value_mm": 2.0},
+                "edge_points": [[0, 0, 5]],
+                "edge_count": 1,
+            },
+            {"index": 3, "name": "Sketch2", "entity": "Sketch", "suppressed": False, "sketch": sk2},
+            {
+                "index": 4,
+                "name": "Extrude2",
+                "entity": "ExtrudeFeature",
+                "suppressed": False,
+                "distance": {"expression": "5 mm", "value_mm": H},
+                "operation": "0",
+                "profiles": [{"sketch": "Sketch2", "point": [10.0, 10.0], "area_mm2": B * B}],
+            },
+            {"index": 5, "name": "Sketch3", "entity": "Sketch", "suppressed": False, "sketch": sk3},
+            {
+                "index": 6,
+                "name": "Extrude3",
+                "entity": "ExtrudeFeature",
+                "suppressed": False,
+                "distance": {"expression": "5 mm", "value_mm": H},
+                "operation": "0",
+                "profiles": [{"sketch": "Sketch3", "point": [30.0, 30.0], "area_mm2": B * B}],
+            },
+        ],
+    )
+    doc["marker_position"] = 4  # saved with Extrude2 and everything after it rolled back
     return doc, S * S * T, 6
 
 
-CASES = [case_rounded_plate, case_chamfered_block, case_shelled_box,
-         case_parametric_rebuild, case_negative_controls,
-         case_constrained_sketch, case_start_at_face, case_zup_xz_sketch,
-         case_holes_at_sketch_points, case_hole_to_face,
-         case_marker_after_suppressed]
+CASES = [
+    case_rounded_plate,
+    case_chamfered_block,
+    case_shelled_box,
+    case_parametric_rebuild,
+    case_negative_controls,
+    case_constrained_sketch,
+    case_start_at_face,
+    case_zup_xz_sketch,
+    case_holes_at_sketch_points,
+    case_hole_to_face,
+    case_marker_after_suppressed,
+]
 
 
 def run(cmd):
-    return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
+    return subprocess.run(
+        cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300
+    )
 
 
 def measure(path):
@@ -320,8 +623,7 @@ def main():
     if not os.path.exists(CLI):
         sys.exit("solidcraft-cli not found at " + CLI)
 
-    print("{:<20} {:>14} {:>14} {:>10}  {}".format(
-        "case", "expected", "built", "drift", "result"))
+    print("{:<20} {:>14} {:>14} {:>10}  {}".format("case", "expected", "built", "drift", "result"))
     print("-" * 78)
 
     failures = []
@@ -347,8 +649,9 @@ def main():
             cov = json.load(fh)
 
         if cov["steps_translated"] != expected_steps:
-            failures.append((name, "translated {} steps, expected {}".format(
-                cov["steps_translated"], expected_steps)))
+            failures.append(
+                (name, "translated {} steps, expected {}".format(cov["steps_translated"], expected_steps))
+            )
 
         d, err = measure(sj)
         if err:
@@ -360,48 +663,75 @@ def main():
         drift = abs(got - expected_vol) / expected_vol
         ok = drift <= TOL
         if not ok:
-            failures.append((name, "volume drift {:.3e} over tolerance".format(drift)))
+            failures.append((name, f"volume drift {drift:.3e} over tolerance"))
         if expected_box:
             # Same volume in the wrong place or orientation is still wrong.
             boxes = [b["bbox"] for b in d.get("bodies") or [] if b.get("bbox")]
-            box = {"min": [min(b["min"][k] for b in boxes) for k in range(3)],
-                   "max": [max(b["max"][k] for b in boxes) for k in range(3)]} if boxes else None
-            if not box or any(abs(box[e][k] - expected_box[e][k]) > 1e-3
-                              for e in ("min", "max") for k in range(3)):
+            box = (
+                {
+                    "min": [min(b["min"][k] for b in boxes) for k in range(3)],
+                    "max": [max(b["max"][k] for b in boxes) for k in range(3)],
+                }
+                if boxes
+                else None
+            )
+            if not box or any(
+                abs(box[e][k] - expected_box[e][k]) > 1e-3 for e in ("min", "max") for k in range(3)
+            ):
                 ok = False
-                failures.append((name, "bounding box {} not {}".format(box, expected_box)))
-        print("{:<20} {:>14.4f} {:>14.4f} {:>10.2e}  {}".format(
-            name, expected_vol, got, drift, "pass" if ok else "FAIL"))
+                failures.append((name, f"bounding box {box} not {expected_box}"))
+        print(
+            "{:<20} {:>14.4f} {:>14.4f} {:>10.2e}  {}".format(
+                name, expected_vol, got, drift, "pass" if ok else "FAIL"
+            )
+        )
 
     # The parametric case must actually rebuild when the parameter changes.
     print("\nparametric rebuild check")
     sj = os.path.join(HERE, "ParametricPlate.json")
     bump = os.path.join(HERE, "_bump.json")
     with open(bump, "w", encoding="utf-8") as fh:
-        json.dump({"commands": [{"command": "parameters.change",
-                                 "params": {"name": "thk", "expression": "20 mm"}}]}, fh)
+        json.dump(
+            {
+                "commands": [
+                    {"command": "parameters.change", "params": {"name": "thk", "expression": "20 mm"}}
+                ]
+            },
+            fh,
+        )
     out = os.path.join(HERE, "_bumped.json")
     run([CLI, "run", os.path.abspath(sj), "--quiet", "--save", os.path.abspath(out)])
-    run([CLI, "run", os.path.abspath(bump), "--in", os.path.abspath(out),
-         "--quiet", "--save", os.path.abspath(out)])
+    run(
+        [
+            CLI,
+            "run",
+            os.path.abspath(bump),
+            "--in",
+            os.path.abspath(out),
+            "--quiet",
+            "--save",
+            os.path.abspath(out),
+        ]
+    )
     d, err = measure(out)
     want = 50.0 * 25.0 * 20.0
     if err or not d:
         failures.append(("ParametricPlate", "rebuild failed: " + str(err)))
-        print("  FAILED: {}".format(err))
+        print(f"  FAILED: {err}")
     else:
         got = d["total"]["volume_mm3"]
         ok = abs(got - want) / want <= TOL
-        print("  thk 8mm -> 20mm: expected {:.1f}, got {:.4f}  {}".format(
-            want, got, "pass" if ok else "FAIL"))
+        print(
+            "  thk 8mm -> 20mm: expected {:.1f}, got {:.4f}  {}".format(want, got, "pass" if ok else "FAIL")
+        )
         if not ok:
-            failures.append(("ParametricPlate", "rebuild gave {} not {}".format(got, want)))
+            failures.append(("ParametricPlate", f"rebuild gave {got} not {want}"))
 
     print("\n" + "=" * 78)
     if failures:
-        print("{} FAILURE(S)".format(len(failures)))
+        print(f"{len(failures)} FAILURE(S)")
         for n, why in failures:
-            print("  {}: {}".format(n, why))
+            print(f"  {n}: {why}")
         return 1
     print("all golden cases pass")
     return 0

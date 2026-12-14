@@ -4,13 +4,17 @@
 from f2s.errors import Skip
 from f2s.model.values import expr
 
+
 def _sets_of(step, size_keys):
     """One record per edge set. A single Fusion fillet can round groups to different radii, so
     each set becomes its own command rather than being flattened to one size."""
     sets = step.get("edge_sets")
     if sets:
-        return [(s["edge_points"], next((expr(s.get(k)) for k in size_keys if s.get(k)), None))
-                for s in sets if s.get("edge_points")]
+        return [
+            (s["edge_points"], next((expr(s.get(k)) for k in size_keys if s.get(k)), None))
+            for s in sets
+            if s.get("edge_points")
+        ]
     pts = step.get("edge_points")
     if pts:
         return [(pts, next((expr(step.get(k)) for k in size_keys if step.get(k)), None))]
@@ -39,8 +43,7 @@ def _only_body(step, ctx):
 def emit_fillet(step, out, ctx):
     sets = _sets_of(step, ("radius",))
     if not sets:
-        raise Skip("no edge geometry captured ({} edges referenced)".format(
-            step.get("edge_count", "?")))
+        raise Skip("no edge geometry captured ({} edges referenced)".format(step.get("edge_count", "?")))
     made = 0
     for pts, size in sets:
         size = size or expr(step.get("radius"))
@@ -59,8 +62,7 @@ def emit_fillet(step, out, ctx):
 def emit_chamfer(step, out, ctx):
     sets = _sets_of(step, ("distance", "radius"))
     if not sets:
-        raise Skip("no edge geometry captured ({} edges referenced)".format(
-            step.get("edge_count", "?")))
+        raise Skip("no edge geometry captured ({} edges referenced)".format(step.get("edge_count", "?")))
     made = 0
     for pts, size in sets:
         size = size or expr(step.get("distance")) or expr(step.get("radius"))
@@ -88,8 +90,7 @@ def _opened_faces(step, ctx):
     x = step.get("x") or {}
     inner = [f.get("bbox_mm") for f in x.get("faces") or [] if f.get("bbox_mm")]
     bodies = x.get("bodies") or []
-    if not inner or len(bodies) != 1 or not bodies[0].get("bbox_mm") or \
-            len(inner) != x.get("face_count"):
+    if not inner or len(bodies) != 1 or not bodies[0].get("bbox_mm") or len(inner) != x.get("face_count"):
         return None
     lo = [min(b[0][k] for b in inner) for k in range(3)]
     hi = [max(b[1][k] for b in inner) for k in range(3)]
@@ -110,8 +111,7 @@ def emit_shell(step, out, ctx):
     t = expr(step.get("thickness"))
     if not t:
         raise Skip("no thickness expression")
-    out.append({"command": "solid.shell", "params": {"faces": pts, "thickness": t,
-                                                     "direction": "inside"}})
+    out.append({"command": "solid.shell", "params": {"faces": pts, "thickness": t, "direction": "inside"}})
     return {"faces": len(pts)}
 
 
@@ -122,8 +122,7 @@ def emit_draft(step, out, ctx):
     a = expr(step.get("angle"))
     if not a:
         raise Skip("no draft angle expression")
-    out.append({"command": "solid.draft",
-                "params": {"faces": pts, "angle": a, "neutral": "XY"}})
+    out.append({"command": "solid.draft", "params": {"faces": pts, "angle": a, "neutral": "XY"}})
     return {"faces": len(pts)}
 
 
@@ -132,15 +131,19 @@ def emit_offset_faces(step, out, ctx):
     # Crosslink 2026-11-15: prefer the faces read before the step. The older points lie on the
     # faces after they moved, where the rebuild has nothing yet.
     ins = ((step.get("x") or {}).get("inputs") or {}).get("inputFaces")
-    if isinstance(ins, dict) and ins.get("_") == "list" and ins.get("items") and \
-            ins.get("count") == len(ins["items"]):
-        before = [it["face"].get("point") for it in ins["items"]
-                  if isinstance(it, dict) and it.get("_") == "face"]
+    if (
+        isinstance(ins, dict)
+        and ins.get("_") == "list"
+        and ins.get("items")
+        and ins.get("count") == len(ins["items"])
+    ):
+        before = [
+            it["face"].get("point") for it in ins["items"] if isinstance(it, dict) and it.get("_") == "face"
+        ]
         if len(before) == len(ins["items"]) and all(before):
             pts = before
     if not pts:
-        raise Skip("no face geometry captured ({} faces referenced)".format(
-            step.get("face_count", "?")))
+        raise Skip("no face geometry captured ({} faces referenced)".format(step.get("face_count", "?")))
     d = expr(step.get("distance"))
     if not d:
         raise Skip("no offset distance expression")

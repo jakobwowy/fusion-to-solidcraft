@@ -7,6 +7,7 @@ from f2s.config import LOCKSTEP_FAST_BODIES, LOCKSTEP_SNAPS, USE_SESSION
 from f2s.state import lockstep_snaps, lockstep_stats, lockstep_timeline
 from f2s.verify.session import _cli_json, _lockstep_session
 
+
 def _snap(cmds, bodies, feats):
     snaps = lockstep_snaps.setdefault(threading.get_ident(), [])
     snaps.append((list(cmds), bodies, feats))
@@ -28,10 +29,16 @@ def _lockstep_fast(cli, cmds, snap):
     old_cmds, old_bodies, old_feats = snap
     n = len(old_cmds)
     if any(c.get("command", "").startswith("component.") for c in cmds[n:]):
-        return None          # a body in another component: names and places may differ
-    res, err = _cli_json(cli, ["run", "--results"], cmds + [
-        {"command": "document.inspect", "params": {"bodies": "names"}},
-        {"command": "model.body_features", "params": {}}])
+        return None  # a body in another component: names and places may differ
+    res, err = _cli_json(
+        cli,
+        ["run", "--results"],
+        cmds
+        + [
+            {"command": "document.inspect", "params": {"bodies": "names"}},
+            {"command": "model.body_features", "params": {}},
+        ],
+    )
     if err:
         return None, err
     if not isinstance(res, list) or len(res) != len(cmds) + 2:
@@ -43,7 +50,7 @@ def _lockstep_fast(cli, cmds, snap):
     feats = {b.get("body"): [f.get("id") for f in b.get("features") or []] for b in bf.get("bodies") or []}
     have = {b.get("name"): b for b in old_bodies}
     need = set()
-    for r in res[n:len(cmds)]:
+    for r in res[n : len(cmds)]:
         if isinstance(r, dict):
             need.update(r.get("created_bodies") or [])
             need.update(r.get("changed_bodies") or [])
@@ -55,8 +62,9 @@ def _lockstep_fast(cli, cmds, snap):
         return None
     got = {}
     if need:
-        res2, err2 = _cli_json(cli, ["run", "--results"], cmds + [
-            {"command": "inspect.measure", "params": {"bodies": need}}])
+        res2, err2 = _cli_json(
+            cli, ["run", "--results"], cmds + [{"command": "inspect.measure", "params": {"bodies": need}}]
+        )
         if err2 or not isinstance(res2, list) or not res2:
             return None
         got = {b.get("name"): b for b in (res2[-1] or {}).get("bodies") or []}
@@ -78,7 +86,7 @@ def lockstep(cli, cmds):
         if got is not None:
             return got
     snaps = lockstep_snaps.get(threading.get_ident()) or []
-    snap = next((s for s in reversed(snaps) if len(s[0]) <= len(cmds) and cmds[:len(s[0])] == s[0]), None)
+    snap = next((s for s in reversed(snaps) if len(s[0]) <= len(cmds) and cmds[: len(s[0])] == s[0]), None)
     if snap and len(snap[1]) >= LOCKSTEP_FAST_BODIES:
         fast = _lockstep_fast(cli, cmds, snap)
         if fast is not None:

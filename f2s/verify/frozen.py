@@ -10,6 +10,7 @@ from f2s.translate.structure import _import_name, state_files
 from f2s.verify.lockstep import lockstep
 from f2s.verify.match import _import_losses, _sig, _without_lost, explain_mismatch, match_bodies
 
+
 def use_frozen_state(step, cmds, mark, ctx, cli, rec):
     """Crosslink 2026-11-15 (evening, schema 22): take a step's result from Fusion.
 
@@ -21,16 +22,25 @@ def use_frozen_state(step, cmds, mark, ctx, cli, rec):
     """
     st = step.get("state_step") or {}
     after = step.get("bodies_after")
-    if st.get("frozen") and st.get("unchanged") and isinstance(after, list) and ctx.get("built") is not None \
-            and rec.get("status") in ("untranslated", "build-failed", "error"):
+    if (
+        st.get("frozen")
+        and st.get("unchanged")
+        and isinstance(after, list)
+        and ctx.get("built") is not None
+        and rec.get("status") in ("untranslated", "build-failed", "error")
+    ):
         # Fusion says the step changed no solid body (a sketch, a position, a face moved by
         # nothing): there is no state to take over. If the rebuild still pairs with Fusion's
         # bodies, the step is left out and counted with the frozen ones.
         solid = _without_lost([b for b in after if b.get("solid") is not False])
         names0, ok0, groups0 = match_bodies(solid, ctx["built"])
         if ok0:
-            rec.update(status="frozen", frozen_because=rec.pop("reason", None), frozen_file=None,
-                       left_out="changes no solid body")
+            rec.update(
+                status="frozen",
+                frozen_because=rec.pop("reason", None),
+                frozen_file=None,
+                left_out="changes no solid body",
+            )
             return True
         return False
     if not (st.get("frozen") and st.get("file")) or not isinstance(after, list):
@@ -70,14 +80,17 @@ def use_frozen_state(step, cmds, mark, ctx, cli, rec):
             cmds.append({"command": "body.rename", "params": {"body": o, "name": tomb}})
             gone.append(tomb)
         cmds.append({"command": "solid.remove", "params": {"bodies": gone}})
-    inserts = [{"command": "file.insert_step", "params": {"path": one, "name": _import_name(step, k)}}
-               for k, one in enumerate(state_files(st, ctx.get("src_dir")))]
+    inserts = [
+        {"command": "file.insert_step", "params": {"path": one, "name": _import_name(step, k)}}
+        for k, one in enumerate(state_files(st, ctx.get("src_dir")))
+    ]
     cmds.extend(inserts)
     built, err = lockstep(cli, cmds)
     ok, lost_now = False, []
     if not err:
-        had = {b.get("name") for b in (ctx.get("built_before") or [])} | \
-              {b.get("name") for b in (ctx.get("built") or [])}
+        had = {b.get("name") for b in (ctx.get("built_before") or [])} | {
+            b.get("name") for b in (ctx.get("built") or [])
+        }
         fresh = {b.get("name") for b in built} - had
         names2, ok, groups2 = match_bodies(after, built, fresh)
         if not ok and names2.matched == len(after):
@@ -114,7 +127,9 @@ def use_frozen_state(step, cmds, mark, ctx, cli, rec):
                 else:
                     rec["import_losses"] = {
                         "refused": sorted(refused) if refused is not None else "not read",
-                        "unpaired": [b.get("name") for b in alone][:10], "count": len(alone)}
+                        "unpaired": [b.get("name") for b in alone][:10],
+                        "count": len(alone),
+                    }
     if not ok:
         del cmds[mark:]
         cmds.extend(saved)
@@ -123,15 +138,23 @@ def use_frozen_state(step, cmds, mark, ctx, cli, rec):
             # 20 Nov: say which bodies did not pair, as the lockstep check does
             try:
                 rec["frozen_state_why"] = explain_mismatch(after, built, names2, groups2)[:6]
-                rec["frozen_state_counts"] = {"fusion": len(after), "built": len(built),
-                                              "matched": names2.matched}
+                rec["frozen_state_counts"] = {
+                    "fusion": len(after),
+                    "built": len(built),
+                    "matched": names2.matched,
+                }
             except Exception as e:
-                rec["frozen_state_why"] = ["explain failed: {}".format(e)]
+                rec["frozen_state_why"] = [f"explain failed: {e}"]
         return False
     was = rec.get("status")
-    rec.update(status="frozen", commands=len(cmds) - mark, frozen_file=st["file"],
-               frozen_because=(rec.get("reason") or "built, but not what Fusion had") if was != "translated"
-               else "built, but not what Fusion had")
+    rec.update(
+        status="frozen",
+        commands=len(cmds) - mark,
+        frozen_file=st["file"],
+        frozen_because=(rec.get("reason") or "built, but not what Fusion had")
+        if was != "translated"
+        else "built, but not what Fusion had",
+    )
     rec.pop("reason", None)
     # note how far SolidCraft measures each newly imported body from Fusion (see vol_offset)
     off = vol_offset.setdefault(threading.get_ident(), {})
@@ -144,11 +167,14 @@ def use_frozen_state(step, cmds, mark, ctx, cli, rec):
                 off[pair[0]] = v - fb["volume_mm3"]
                 if abs(off[pair[0]]) > 1e-9:
                     rec["volume_offsets"] = rec.get("volume_offsets", 0) + 1
-    rec["lockstep"] = {"fusion_bodies": len(after), "built_bodies": len(built),
-                       "matched": len(names2), "ok": True}
+    rec["lockstep"] = {
+        "fusion_bodies": len(after),
+        "built_bodies": len(built),
+        "matched": len(names2),
+        "ok": True,
+    }
     if lost_now:
-        import_lost.setdefault(threading.get_ident(), []).extend(
-            (b.get("name"), _sig(b)) for b in lost_now)
+        import_lost.setdefault(threading.get_ident(), []).extend((b.get("name"), _sig(b)) for b in lost_now)
         rec["lost_on_import"] = [b.get("name") for b in lost_now]
         rec["lockstep"]["fusion_bodies"] -= len(lost_now)
     ctx["built"], ctx["names"], ctx["groups"] = built, names2, groups2

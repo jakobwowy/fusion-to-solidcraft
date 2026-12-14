@@ -1,0 +1,6 @@
+# Style for this repository. The formatter keeps the line length the code was written with.
+line-length = 110
+target-version = "py39"
+
+[lint]
+select = ["F", "I", "UP"]

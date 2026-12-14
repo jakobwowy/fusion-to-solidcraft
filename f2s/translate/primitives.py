@@ -5,11 +5,15 @@ from f2s.errors import Skip
 from f2s.model.values import _x
 from f2s.translate.context import _new_or_join
 
+
 def emit_box(step, out, ctx):
     x = _x(step)
     planes = [f["surface"] for f in x.get("faces") or [] if f["surface"].get("type") == "Plane"]
-    if len(planes) != len(x.get("faces") or []) or x.get("face_count") not in (5, 6) or \
-            len(planes) != x.get("face_count"):
+    if (
+        len(planes) != len(x.get("faces") or [])
+        or x.get("face_count") not in (5, 6)
+        or len(planes) != x.get("face_count")
+    ):
         raise Skip("box faces are not the 5 or 6 planes of a plain box")
     lo, hi = [None] * 3, [None] * 3
     for pl in planes:
@@ -28,10 +32,18 @@ def emit_box(step, out, ctx):
             raise Skip("box extent cannot be read from its faces")
         lo, hi = bodies[0]["bbox_mm"]
     size = [round(hi[k] - lo[k], 9) for k in range(3)]
-    out.append({"command": "solid.box", "params": {
-        "length": "{} mm".format(size[0]), "width": "{} mm".format(size[1]),
-        "height": "{} mm".format(size[2]), "corner": [round(v, 9) for v in lo],
-        "operation": op}})
+    out.append(
+        {
+            "command": "solid.box",
+            "params": {
+                "length": f"{size[0]} mm",
+                "width": f"{size[1]} mm",
+                "height": f"{size[2]} mm",
+                "corner": [round(v, 9) for v in lo],
+                "operation": op,
+            },
+        }
+    )
     return {"size_mm": size, "operation": op}
 
 
@@ -59,9 +71,18 @@ def emit_cylinder(step, out, ctx):
         raise Skip("cylinder has no height")
     base = [round(o[k] + t[0] * a[k], 9) for k in range(3)]
     op = _new_or_join(step, ctx)
-    out.append({"command": "solid.cylinder", "params": {
-        "radius": "{} mm".format(round(r, 9)), "height": "{} mm".format(round(height, 9)),
-        "base": base, "axis": [round(v, 9) for v in a], "operation": op}})
+    out.append(
+        {
+            "command": "solid.cylinder",
+            "params": {
+                "radius": f"{round(r, 9)} mm",
+                "height": f"{round(height, 9)} mm",
+                "base": base,
+                "axis": [round(v, 9) for v in a],
+                "operation": op,
+            },
+        }
+    )
     return {"radius_mm": r, "height_mm": round(height, 9), "operation": op}
 
 
@@ -71,7 +92,14 @@ def emit_sphere(step, out, ctx):
     if len(sph) != 1 or not sph[0].get("origin") or not sph[0].get("radius_mm"):
         raise Skip("sphere face is not recorded")
     op = _new_or_join(step, ctx)
-    out.append({"command": "solid.sphere", "params": {
-        "radius": "{} mm".format(round(sph[0]["radius_mm"], 9)),
-        "center": [round(v, 9) for v in sph[0]["origin"]], "operation": op}})
+    out.append(
+        {
+            "command": "solid.sphere",
+            "params": {
+                "radius": "{} mm".format(round(sph[0]["radius_mm"], 9)),
+                "center": [round(v, 9) for v in sph[0]["origin"]],
+                "operation": op,
+            },
+        }
+    )
     return {"radius_mm": sph[0]["radius_mm"], "operation": op}

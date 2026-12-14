@@ -14,17 +14,25 @@ from f2s.pipeline import one
 from f2s.verify.grade import compare_to_fusion, fusion_volumes, geometry_fallback
 from f2s.verify.session import end_session
 
+
 def run_fingerprint(args):
     """What every result of a run depends on besides the design's own files."""
+
     def stamp(path):
         try:
             st = os.stat(path)
             return [int(st.st_mtime), st.st_size]
         except OSError:
             return None
+
     translator = config.code_fingerprint()
-    return {"translator": translator, "cli": stamp(args.cli), "verify": bool(args.verify),
-            "constraints": bool(args.constraints), "against": os.path.abspath(args.against)}
+    return {
+        "translator": translator,
+        "cli": stamp(args.cli),
+        "verify": bool(args.verify),
+        "constraints": bool(args.constraints),
+        "against": os.path.abspath(args.against),
+    }
 
 
 def unchanged_results(args, root, files, run_meta):
@@ -46,13 +54,16 @@ def unchanged_results(args, root, files, run_meta):
     meta = data.get("run")
     if meta:
         if any(meta.get(k) != v for k, v in run_meta.items()):
-            print("the last run in {} used another translator, engine or options: building all"
-                  .format(args.outdir), flush=True)
+            print(
+                f"the last run in {args.outdir} used another translator, engine or options: building all",
+                flush=True,
+            )
             return {}
         since = meta.get("started") or written
     else:
-        newer = [p for p in (*config.code_files(), args.cli)
-                 if os.path.exists(p) and os.path.getmtime(p) > written]
+        newer = [
+            p for p in (*config.code_files(), args.cli) if os.path.exists(p) and os.path.getmtime(p) > written
+        ]
         if newer or not args.verify:
             return {}
         since = written
@@ -72,13 +83,14 @@ def unchanged_results(args, root, files, run_meta):
     return out
 
 
-
 def utf8_output():
     """30 Nov (Windows test): with its output redirected to a file, a Windows Python writes in the
     ANSI code page (cp1252), and a design name outside it ends the run with UnicodeEncodeError.
     The output is UTF-8 everywhere else (macOS, a Windows console, the night loop's logs)."""
     for st in (sys.stdout, sys.stderr):
-        if (getattr(st, "encoding", "") or "").lower().replace("-", "") != "utf8" and hasattr(st, "reconfigure"):
+        if (getattr(st, "encoding", "") or "").lower().replace("-", "") != "utf8" and hasattr(
+            st, "reconfigure"
+        ):
             st.reconfigure(encoding="utf-8")
 
 
@@ -90,28 +102,44 @@ def main():
     ap.add_argument("--outdir", default=os.path.join(HOME, "cad", "rebuilt"))
     ap.add_argument("--verify", action="store_true", help="build each script and measure it")
     ap.add_argument("--cli", default=DEFAULT_CLI)
-    ap.add_argument("--constraints", action="store_true",
-                    help="also re-apply sketch constraints and dimensions "
-                         "(parametric sketches, but an over-constrained one fails "
-                         "the whole script)")
-    ap.add_argument("--jobs", type=int, default=1,
-                    help="designs translated at the same time (with --all)")
-    ap.add_argument("--against", default=os.path.join(HOME, "cad", "fusion-export"),
-                    help="export tree whose manifest holds Fusion's own volumes")
-    ap.add_argument("--verify-timeout", type=int, default=config.VERIFY_TIMEOUT_S, metavar="SECONDS",
-                    help="longest a build check may take, for the final build and for each step "
-                         "(default %(default)s). Raise it for big assemblies or a slow machine.")
-    ap.add_argument("--no-retry", action="store_true",
-                    help="with --all: do not try designs that timed out again one at a time")
-    ap.add_argument("--full", action="store_true",
-                    help="with --all: build every design, also those whose input did not change "
-                         "since the last run in --outdir")
+    ap.add_argument(
+        "--constraints",
+        action="store_true",
+        help="also re-apply sketch constraints and dimensions "
+        "(parametric sketches, but an over-constrained one fails "
+        "the whole script)",
+    )
+    ap.add_argument("--jobs", type=int, default=1, help="designs translated at the same time (with --all)")
+    ap.add_argument(
+        "--against",
+        default=os.path.join(HOME, "cad", "fusion-export"),
+        help="export tree whose manifest holds Fusion's own volumes",
+    )
+    ap.add_argument(
+        "--verify-timeout",
+        type=int,
+        default=config.VERIFY_TIMEOUT_S,
+        metavar="SECONDS",
+        help="longest a build check may take, for the final build and for each step "
+        "(default %(default)s). Raise it for big assemblies or a slow machine.",
+    )
+    ap.add_argument(
+        "--no-retry",
+        action="store_true",
+        help="with --all: do not try designs that timed out again one at a time",
+    )
+    ap.add_argument(
+        "--full",
+        action="store_true",
+        help="with --all: build every design, also those whose input did not change "
+        "since the last run in --outdir",
+    )
     args = ap.parse_args()
 
     config.LOCKSTEP_TIMEOUT_S = config.VERIFY_TIMEOUT_S = max(1, args.verify_timeout)
 
     if args.verify and not os.path.exists(args.cli):
-        sys.exit("solidcraft-cli not found at {}".format(args.cli))
+        sys.exit(f"solidcraft-cli not found at {args.cli}")
 
     if args.all:
         root = os.path.abspath(os.path.expanduser(args.input))
@@ -128,7 +156,8 @@ def main():
                 "  Utilities > ADD-INS > Scripts and Add-Ins > ExtractTimeline > Run\n"
                 "It writes one .timeline.json per design to ~/cad/fusion-timeline.".format(
                     root,
-                    "That folder does not exist yet." if not os.path.isdir(root)
+                    "That folder does not exist yet."
+                    if not os.path.isdir(root)
                     else "That folder exists but is empty.",
                 )
             )
@@ -136,11 +165,12 @@ def main():
 
         volumes = fusion_volumes(args.against) if args.verify else {}
         if args.verify:
-            print("{} designs have a Fusion volume to check against\n".format(len(volumes))
-                  if volumes else
-                  "no export manifest at {} -- builds will be checked for success only,\n"
-                  "not for correctness. Run ExportAllDesigns in Fusion to enable that.\n"
-                  .format(args.against))
+            print(
+                f"{len(volumes)} designs have a Fusion volume to check against\n"
+                if volumes
+                else f"no export manifest at {args.against} -- builds will be checked for success only,\n"
+                "not for correctness. Run ExportAllDesigns in Fusion to enable that.\n"
+            )
 
         reports = []
         started = time.time()
@@ -151,16 +181,25 @@ def main():
         run_meta = run_fingerprint(args)
         previous = {} if args.full else unchanged_results(args, root, files, run_meta)
         if previous:
-            print("{} of {} designs unchanged since the last run: taken from its report "
-                  "(--full builds them again)\n".format(len(previous), len(files)), flush=True)
+            print(
+                f"{len(previous)} of {len(files)} designs unchanged since the last run: taken from its report "
+                "(--full builds them again)\n",
+                flush=True,
+            )
 
         def work(f):
             rel = os.path.relpath(f, root).replace("\\", "/")
             stem = rel[: -len(".timeline.json")]
             out_path = os.path.join(args.outdir, stem + ".json")
             try:
-                r = one(f, out_path, args.cli, args.verify, args.constraints,
-                        os.path.join(args.against, stem + ".step"))
+                r = one(
+                    f,
+                    out_path,
+                    args.cli,
+                    args.verify,
+                    args.constraints,
+                    os.path.join(args.against, stem + ".step"),
+                )
                 # The document's own "path" is its folder, so two designs in one folder share it.
                 # Carry the full stem as well, which is what identifies a design everywhere else
                 # (the export manifest, the rebuilt scripts, this report).
@@ -169,13 +208,14 @@ def main():
                     if volumes:
                         compare_to_fusion(r, stem, volumes)
                     geometry_fallback(f, out_path, r, args.cli, os.path.join(args.against, stem + ".step"))
-                print("done {}".format(stem), file=sys.stderr, flush=True)
+                print(f"done {stem}", file=sys.stderr, flush=True)
                 return rel, stem, r, None
             except Exception as e:
                 return rel, stem, None, e
 
         # Crosslink: the time goes into the engine's own processes, so threads are enough.
         from concurrent.futures import ThreadPoolExecutor
+
         def work_or_reuse(f):
             rel = os.path.relpath(f, root).replace("\\", "/")
             if rel in previous:
@@ -189,13 +229,19 @@ def main():
         # machine) usually finishes when the design is built alone. Try those designs again one
         # at a time with twice the time, so a full run needs no manual re-runs.
         def timed_out(r):
-            return r is not None and ((r.get("verify") or {}).get("error") == "timeout"
-                                      or any(s.get("reason") == "timeout" for s in r.get("steps") or []))
+            return r is not None and (
+                (r.get("verify") or {}).get("error") == "timeout"
+                or any(s.get("reason") == "timeout" for s in r.get("steps") or [])
+            )
+
         again = [k for k, (rel, _stem, r, _e) in enumerate(results) if timed_out(r) and rel not in previous]
         if again and args.verify and not args.no_retry:
             config.LOCKSTEP_TIMEOUT_S = config.VERIFY_TIMEOUT_S = 2 * config.VERIFY_TIMEOUT_S
-            print("{} design(s) ran out of time; trying them again one at a time ({} s per build)"
-                  .format(len(again), config.VERIFY_TIMEOUT_S), file=sys.stderr, flush=True)
+            print(
+                f"{len(again)} design(s) ran out of time; trying them again one at a time ({config.VERIFY_TIMEOUT_S} s per build)",
+                file=sys.stderr,
+                flush=True,
+            )
             end_session()
             for k in again:
                 rel = results[k][0]
@@ -208,7 +254,7 @@ def main():
             end_session()
         for rel, stem, r, err in results:
             if err is not None:
-                print("FAIL {} - {}".format(rel, err))
+                print(f"FAIL {rel} - {err}")
                 continue
             if args.verify and volumes:
                 compare_to_fusion(r, stem, volumes)
@@ -236,12 +282,17 @@ def main():
                     vs += " (built alone)" if r["retried_alone"] is True else " (alone too)"
                 if rel in previous:
                     vs += " (unchanged)"
-            print("{:>5.0%}  {:>3}/{:<3} steps  {}{}".format(
-                r["coverage"], r["steps_translated"], r["steps_total"], stem[:48], vs))
+            print(
+                "{:>5.0%}  {:>3}/{:<3} steps  {}{}".format(
+                    r["coverage"], r["steps_translated"], r["steps_total"], stem[:48], vs
+                )
+            )
 
         os.makedirs(args.outdir, exist_ok=True)
         with open(os.path.join(args.outdir, "rebuild-report.json"), "w", encoding="utf-8") as fh:
-            json.dump({"run": dict(run_meta, started=started, jobs=args.jobs), "designs": reports}, fh, indent=2)
+            json.dump(
+                {"run": dict(run_meta, started=started, jobs=args.jobs), "designs": reports}, fh, indent=2
+            )
 
         # Crosslink 2026-11-15 (evening): what to ask Fusion for in the next extraction. Every
         # step that was not translated, did not build or built something else, and from the
@@ -252,48 +303,74 @@ def main():
         for r in reports:
             if r.get("fidelity") in ("exact", "imported-as-is") or r.get("direct_import"):
                 continue
-            first = next((k for k, s in enumerate(r["steps"])
-                          if s["status"] in ("untranslated", "build-failed", "error")
-                          or (s.get("lockstep") and not s["lockstep"]["ok"])), None)
+            first = next(
+                (
+                    k
+                    for k, s in enumerate(r["steps"])
+                    if s["status"] in ("untranslated", "build-failed", "error")
+                    or (s.get("lockstep") and not s["lockstep"]["ok"])
+                ),
+                None,
+            )
             if first is None:
                 continue
-            idx = [s["index"] for s in r["steps"][first:] if s["status"] != "skipped"
-                   and s["index"] is not None]
+            idx = [
+                s["index"] for s in r["steps"][first:] if s["status"] != "skipped" and s["index"] is not None
+            ]
             if idx:
                 wanted[r["stem"]] = idx[:STATE_WANTED_CAP]
         with open(os.path.join(args.outdir, "state-wanted.json"), "w", encoding="utf-8") as fh:
             json.dump(wanted, fh, indent=1, ensure_ascii=False)
-        print("\nstates to ask Fusion for: {} steps in {} designs (state-wanted.json)".format(
-            sum(len(v) for v in wanted.values()), len(wanted)))
+        print(
+            f"\nstates to ask Fusion for: {sum(len(v) for v in wanted.values())} steps in {len(wanted)} designs (state-wanted.json)"
+        )
 
         tot = sum(r["steps_total"] for r in reports)
         got = sum(r["steps_translated"] for r in reports)
-        print("\n{} designs, {}/{} timeline steps translated ({:.0%})".format(
-            len(reports), got, tot, (got / tot) if tot else 0))
+        print(
+            f"\n{len(reports)} designs, {got}/{tot} timeline steps translated ({(got / tot) if tot else 0:.0%})"
+        )
 
         checked = [r for r in reports if r.get("fidelity")]
         if checked:
             exact = sum(1 for r in checked if r["fidelity"] == "exact")
-            print("\nwith frozen steps: {}, without history (imported as is): {}".format(
-                sum(1 for r in checked if r["fidelity"] == "exact-with-frozen-steps"),
-                sum(1 for r in checked if r["fidelity"] == "imported-as-is")))
+            print(
+                "\nwith frozen steps: {}, without history (imported as is): {}".format(
+                    sum(1 for r in checked if r["fidelity"] == "exact-with-frozen-steps"),
+                    sum(1 for r in checked if r["fidelity"] == "imported-as-is"),
+                )
+            )
             part = sum(1 for r in checked if r["fidelity"] == "partial-but-matching")
             off = sum(1 for r in checked if r["fidelity"] == "volume-mismatch")
-            print("\nchecked against Fusion's own volumes: {} faithful, {} matching but "
-                  "partial, {} wrong".format(exact, part, off))
+            print(
+                f"\nchecked against Fusion's own volumes: {exact} faithful, {part} matching but "
+                f"partial, {off} wrong"
+            )
             geo = [r for r in reports if (r.get("geometry_sc") or {}).get("file")]
             if geo:
-                print("exact geometry saved as <design>.geometry.sc for {} designs that are not right "
-                      "with history ({} of them match Fusion's volume)".format(
-                          len(geo), sum(1 for r in geo if r["geometry_sc"].get("matches"))))
+                print(
+                    "exact geometry saved as <design>.geometry.sc for {} designs that are not right "
+                    "with history ({} of them match Fusion's volume)".format(
+                        len(geo), sum(1 for r in geo if r["geometry_sc"].get("matches"))
+                    )
+                )
 
-        alone = [r for r in reports if r.get("retried_alone") and r.get("stem", "") + ".timeline.json" not in previous]
+        alone = [
+            r
+            for r in reports
+            if r.get("retried_alone") and r.get("stem", "") + ".timeline.json" not in previous
+        ]
         if alone:
             still = [r for r in alone if r["retried_alone"] is not True]
-            print("\n{} design(s) ran out of time with {} jobs and were built again alone{}".format(
-                len(alone), args.jobs,
-                "; {} timed out again: raise --verify-timeout ({} s now)".format(
-                    len(still), config.VERIFY_TIMEOUT_S) if still else ""))
+            print(
+                "\n{} design(s) ran out of time with {} jobs and were built again alone{}".format(
+                    len(alone),
+                    args.jobs,
+                    f"; {len(still)} timed out again: raise --verify-timeout ({config.VERIFY_TIMEOUT_S} s now)"
+                    if still
+                    else "",
+                )
+            )
 
         missing = {}
         for r in reports:
@@ -303,19 +380,21 @@ def main():
         if missing:
             print("\nmost common untranslated steps:")
             for k, v in sorted(missing.items(), key=lambda kv: -kv[1])[:12]:
-                print("  {:<34} {}".format(k, v))
+                print(f"  {k:<34} {v}")
         print("\nreport: {}".format(os.path.join(args.outdir, "rebuild-report.json")))
         return 0
 
     out_path = args.out or os.path.splitext(os.path.splitext(args.input)[0])[0] + ".json"
     r = one(args.input, out_path, args.cli, args.verify, args.constraints)
-    print("{}: {}/{} steps translated ({:.0%}), {} commands".format(
-        r["design"], r["steps_translated"], r["steps_total"], r["coverage"], r["commands"]))
+    print(
+        "{}: {}/{} steps translated ({:.0%}), {} commands".format(
+            r["design"], r["steps_translated"], r["steps_total"], r["coverage"], r["commands"]
+        )
+    )
     for s in r["steps"]:
         if s["status"] != "translated":
-            print("  {} #{} {} - {}".format(s["status"], s["index"], s["entity"],
-                                            s.get("reason", "")[:90]))
+            print("  {} #{} {} - {}".format(s["status"], s["index"], s["entity"], s.get("reason", "")[:90]))
     if args.verify:
         print("verify:", json.dumps(r.get("verify")))
-    print("script: {}".format(out_path))
+    print(f"script: {out_path}")
     return 0

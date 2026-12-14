@@ -17,6 +17,7 @@ PLANE_FRAMES = {
 # sketches
 # ---------------------------------------------------------------------------
 
+
 def plane_frame(sk):
     """Rebuild a sketch's plane from its own coordinate frame.
 
@@ -38,14 +39,15 @@ def plane_frame(sk):
     for v in (x_dir, y_dir):
         if sum(c * c for c in v) < 0.5:
             return None
-    return {"origin": [round(c, 9) for c in origin],
-            "x_dir": [round(c, 9) for c in x_dir],
-            "y_dir": [round(c, 9) for c in y_dir]}
+    return {
+        "origin": [round(c, 9) for c in origin],
+        "x_dir": [round(c, 9) for c in x_dir],
+        "y_dir": [round(c, 9) for c in y_dir],
+    }
 
 
 def _same_frame(a, b, tol=1e-6):
-    return all(abs(u - v) <= tol for k in ("origin", "x_dir", "y_dir")
-               for u, v in zip(a[k], b[k]))
+    return all(abs(u - v) <= tol for k in ("origin", "x_dir", "y_dir") for u, v in zip(a[k], b[k]))
 
 
 def world_axis(axis):

@@ -7,9 +7,15 @@ from f2s.errors import Skip
 
 # Fusion's FeatureOperations enum arrives as a number; these are its documented values.
 OPERATION = {
-    "0": "join", "1": "cut", "2": "intersect", "3": "new", "4": "new",
-    "JoinFeatureOperation": "join", "CutFeatureOperation": "cut",
-    "IntersectFeatureOperation": "intersect", "NewBodyFeatureOperation": "new",
+    "0": "join",
+    "1": "cut",
+    "2": "intersect",
+    "3": "new",
+    "4": "new",
+    "JoinFeatureOperation": "join",
+    "CutFeatureOperation": "cut",
+    "IntersectFeatureOperation": "intersect",
+    "NewBodyFeatureOperation": "new",
     "NewComponentFeatureOperation": "new",
 }
 
@@ -59,7 +65,7 @@ def expr(v, default=None):
             return e
         mm = v.get("value_mm")
         if mm is not None:
-            return "{} mm".format(round(mm, 9))
+            return f"{round(mm, 9)} mm"
     return default
 
 
@@ -76,6 +82,7 @@ def _is_zero(e):
 # ---------------------------------------------------------------------------
 # Crosslink 2026-11-15: features that need the schema 18 extras (`x`) and body names
 # ---------------------------------------------------------------------------
+
 
 def _x(step):
     x = step.get("x")

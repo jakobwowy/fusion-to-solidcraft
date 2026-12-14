@@ -8,13 +8,21 @@ import subprocess
 from f2s import config
 from f2s.config import GEOMETRY_TOL, GOOD_GRADES, REBUILD_TOL
 
+
 def verify(cli, script_path):
     """Build the translated script and report what SolidCraft actually made of it."""
     # The CLI runs from its own directory, so the script must be addressed absolutely.
     script_path = os.path.abspath(script_path)
     try:
-        p = subprocess.run([cli, "eval", script_path], capture_output=True, text=True, encoding="utf-8", errors="replace",
-                           timeout=config.VERIFY_TIMEOUT_S, cwd=os.path.dirname(cli) or None)
+        p = subprocess.run(
+            [cli, "eval", script_path],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=config.VERIFY_TIMEOUT_S,
+            cwd=os.path.dirname(cli) or None,
+        )
     except subprocess.TimeoutExpired:
         return {"ok": False, "error": "timeout"}
     txt = (p.stdout or "").strip()
@@ -27,17 +35,24 @@ def verify(cli, script_path):
     if meshes:
         # Fusion's volume is of its solid bodies; leave inserted meshes out of the comparison.
         solid = [b for b in d.get("bodies") or [] if b.get("measured_by") != "mesh"]
-        t = {"volume_mm3": sum(b.get("volume_mm3") or 0.0 for b in solid),
-             "area_mm2": sum(b.get("area_mm2") or 0.0 for b in solid),
-             "faces": sum(b.get("faces") or 0 for b in solid)}
+        t = {
+            "volume_mm3": sum(b.get("volume_mm3") or 0.0 for b in solid),
+            "area_mm2": sum(b.get("area_mm2") or 0.0 for b in solid),
+            "faces": sum(b.get("faces") or 0 for b in solid),
+        }
         d = dict(d, body_count=len(solid))
     # Getting measurements back at all means every command ran: a failing step makes the CLI
     # report the error instead. Zero bodies is a legitimate result -- plenty of real designs are
     # sketch-only references with no solid in them -- so it is reported, not treated as failure.
-    return {"ok": True, "bodies": d.get("body_count") or 0, "meshes": len(meshes),
-            "solids": bool(d.get("body_count")),
-            "volume_mm3": t.get("volume_mm3"), "area_mm2": t.get("area_mm2"),
-            "faces": t.get("faces")}
+    return {
+        "ok": True,
+        "bodies": d.get("body_count") or 0,
+        "meshes": len(meshes),
+        "solids": bool(d.get("body_count")),
+        "volume_mm3": t.get("volume_mm3"),
+        "area_mm2": t.get("area_mm2"),
+        "faces": t.get("faces"),
+    }
 
 
 def fusion_volumes(export_dir):
@@ -76,7 +91,7 @@ def compare_to_fusion(report, rel_stem, volumes):
 
 
 def _judge(report, rel_stem, volumes):
-    want =report.get("fusion_final_volume_mm3") or volumes.get(rel_stem.lower())
+    want = report.get("fusion_final_volume_mm3") or volumes.get(rel_stem.lower())
     v = report.get("verify") or {}
     if v.get("error") == "timeout":
         # Crosslink 2026-11-21: a build that ran out of time measured nothing; no grade (an
@@ -87,13 +102,17 @@ def _judge(report, rel_stem, volumes):
         # imported with its hidden bodies: Fusion's volume in the manifest is of the visible
         # ones only, so this is judged body by body instead
         im = report.get("import_meshes") or {}
-        meshes_ok = (not im or (im["fusion"] == im["inserted"]
-                                and (v.get("meshes") or 0) == im["fusion"]))
-        report["fidelity"] = ("imported-as-is" if report["import_bodies"]["ok"] and meshes_ok
-                              else "volume-mismatch")
+        meshes_ok = not im or (im["fusion"] == im["inserted"] and (v.get("meshes") or 0) == im["fusion"])
+        report["fidelity"] = (
+            "imported-as-is" if report["import_bodies"]["ok"] and meshes_ok else "volume-mismatch"
+        )
         return
-    if (v.get("ok") and report.get("fusion_final_bodies") == 0 and report.get("fusion_final_meshes")
-            and not v.get("bodies")):
+    if (
+        v.get("ok")
+        and report.get("fusion_final_bodies") == 0
+        and report.get("fusion_final_meshes")
+        and not v.get("bodies")
+    ):
         # Crosslink 2026-11-16: a design with history whose result is meshes only (a mesh
         # inserted as its one step) has no volume to compare; it is judged by its meshes.
         if (v.get("meshes") or 0) == report["fusion_final_meshes"]:
@@ -133,8 +152,12 @@ def _judge(report, rel_stem, volumes):
             report["fidelity"] = "exact-with-frozen-steps"
         else:
             report["fidelity"] = "partial-but-matching"
-    elif (report.get("fusion_hidden_bodies") and report.get("final_bodies_match")
-          and report.get("lockstep_steps") and report["lockstep_ok"] == report["lockstep_steps"]):
+    elif (
+        report.get("fusion_hidden_bodies")
+        and report.get("final_bodies_match")
+        and report.get("lockstep_steps")
+        and report["lockstep_ok"] == report["lockstep_steps"]
+    ):
         total = report.get("steps_total") or 0
         report["judged_by"] = "bodies (design has hidden bodies)"
         if report["coverage"] >= 1.0:
@@ -197,11 +220,17 @@ def geometry_fallback(timeline_path, out_path, report, cli, export_step=None):
         rec["error"] = v.get("error")
     else:
         try:
-            subprocess.run([cli, "run", os.path.abspath(geo_json), "--save", os.path.abspath(geo_sc),
-                            "--quiet"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600,
-                           cwd=os.path.dirname(cli) or None)
+            subprocess.run(
+                [cli, "run", os.path.abspath(geo_json), "--save", os.path.abspath(geo_sc), "--quiet"],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=600,
+                cwd=os.path.dirname(cli) or None,
+            )
         except Exception as e:
-            rec["error"] = "save: {}".format(e)
+            rec["error"] = f"save: {e}"
         want = report.get("fusion_final_volume_mm3") or report.get("fusion_volume_mm3")
         if want and v.get("volume_mm3"):
             rec["volume_drift"] = abs(v["volume_mm3"] - want) / want

@@ -5,6 +5,7 @@ import os
 
 from f2s.errors import Skip
 
+
 def emit_occurrence(step, out, ctx):
     """Crosslink 2026-11-15 (evening): a component placed in the design.
 
@@ -22,8 +23,11 @@ def emit_occurrence(step, out, ctx):
     if isinstance(after, list):
         solid = [b for b in after if b.get("solid") is not False]
         if len(solid) != len(before):
-            raise Skip("component arrives with {} bodies and no recipe for them{}".format(
-                len(solid) - len(before), " (linked design)" if step.get("referenced") else ""))
+            raise Skip(
+                "component arrives with {} bodies and no recipe for them{}".format(
+                    len(solid) - len(before), " (linked design)" if step.get("referenced") else ""
+                )
+            )
     elif step.get("bodies") or step.get("referenced"):
         raise Skip("component arrives with bodies and no recipe for them")
     made = ctx.setdefault("components", set())
@@ -39,8 +43,9 @@ def _import_name(step, k=0):
     file's product, which is the design or one of its components: several imports then share a
     name with each other and with the components the script creates (Skadis Tray: "ambiguous
     component", 7 matches)."""
-    return "{} (Fusion state, step {}{})".format(step.get("name") or "import", step.get("index"),
-                                                  "" if not k else ", part {}".format(k + 1))
+    return "{} (Fusion state, step {}{})".format(
+        step.get("name") or "import", step.get("index"), "" if not k else f", part {k + 1}"
+    )
 
 
 def state_files(st, src_dir):
@@ -68,8 +73,11 @@ def emit_state_step(step, out, ctx):
     """
     st = step.get("state_step") or {}
     if not st.get("file"):
-        raise Skip("no exported state for this imported body ({})".format(
-            st.get("error") or "extracted before schema 19"))
+        raise Skip(
+            "no exported state for this imported body ({})".format(
+                st.get("error") or "extracted before schema 19"
+            )
+        )
     path = os.path.join(ctx.get("src_dir") or "", st["file"])
     if not os.path.exists(path):
         raise Skip("exported state file {} is missing".format(st["file"]))
@@ -83,8 +91,7 @@ def emit_state_step(step, out, ctx):
         detail["drop_doubles"] = True
     # Schema 22: bodies Fusion left out of that file are in a second one, written from copies.
     for k, one in enumerate(state_files(st, ctx.get("src_dir"))):
-        out.append({"command": "file.insert_step", "params": {
-            "path": one, "name": _import_name(step, k)}})
+        out.append({"command": "file.insert_step", "params": {"path": one, "name": _import_name(step, k)}})
     if st.get("extra_file"):
         detail["extra_file"] = st["extra_file"]
     return detail
@@ -93,6 +100,7 @@ def emit_state_step(step, out, ctx):
 def stl_extent(path):
     """Largest extent of an STL's bounding box in the file's own units, or None."""
     import struct
+
     try:
         size = os.path.getsize(path)
         lo, hi = [float("inf")] * 3, [float("-inf")] * 3
@@ -136,8 +144,9 @@ def emit_untyped(step, out, ctx):
         got = stl_extent(path) if path.lower().endswith(".stl") else None
         if want and got:
             # which unit the file is written in: the one that gives the mesh its size in Fusion
-            unit = min((("mm", 1.0), ("cm", 10.0), ("m", 1000.0), ("in", 25.4)),
-                       key=lambda u: abs(got * u[1] - want))
+            unit = min(
+                (("mm", 1.0), ("cm", 10.0), ("m", 1000.0), ("in", 25.4)), key=lambda u: abs(got * u[1] - want)
+            )
             if abs(got * unit[1] - want) > 0.01 * want + 0.01:
                 raise Skip("mesh file {} does not have the size the mesh had in Fusion".format(m["file"]))
             params["units"] = unit[0]

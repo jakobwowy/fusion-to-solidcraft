@@ -10,15 +10,24 @@ from f2s import config
 from f2s.config import QUIET_COMMANDS, READ_ONLY
 from f2s.state import lockstep_sessions, lockstep_stats, lockstep_timeline
 
+
 def _cli_json(cli, args, cmds):
     """Run the CLI on a script. -> (parsed JSON, None) or (None, error)"""
     import tempfile
+
     fd, tmp = tempfile.mkstemp(suffix=".json")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump({"commands": cmds}, fh)
-        p = subprocess.run([cli, args[0], tmp] + list(args[1:]), capture_output=True, text=True, encoding="utf-8", errors="replace",
-                           timeout=config.LOCKSTEP_TIMEOUT_S, cwd=os.path.dirname(cli) or None)
+        p = subprocess.run(
+            [cli, args[0], tmp] + list(args[1:]),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=config.LOCKSTEP_TIMEOUT_S,
+            cwd=os.path.dirname(cli) or None,
+        )
         txt = (p.stdout or "").strip()
         if not txt[:1] in ("{", "["):
             err = (p.stderr or p.stdout or "no output").strip().splitlines()
@@ -27,7 +36,7 @@ def _cli_json(cli, args, cmds):
     except subprocess.TimeoutExpired:
         return None, "timeout"
     except Exception as e:
-        return None, "{}: {}".format(type(e).__name__, e)
+        return None, f"{type(e).__name__}: {e}"
     finally:
         try:
             os.remove(tmp)
@@ -35,7 +44,7 @@ def _cli_json(cli, args, cmds):
             pass
 
 
-class Session(object):
+class Session:
     """Crosslink 2026-11-16 (evening): one open SolidCraft design per translation thread.
 
     `solidcraft-cli eval` builds the whole script from nothing at every check and measures every
@@ -54,9 +63,13 @@ class Session(object):
 
     def __init__(self, cli):
         self.cli = cli
-        self.proc = subprocess.Popen([cli, "mcp", "--headless", "--allow-any-path"], stdin=subprocess.PIPE,
-                                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                     cwd=os.path.dirname(cli) or None)
+        self.proc = subprocess.Popen(
+            [cli, "mcp", "--headless", "--allow-any-path"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            cwd=os.path.dirname(cli) or None,
+        )
         self.buf, self.rid = b"", 0
         # Windows' select() takes sockets only: on a pipe it fails with "OSError: [WinError 10093]
         # Either the application has not called WSAStartup", so every check fell back to `eval`.
@@ -64,11 +77,20 @@ class Session(object):
         self.chunks = None
         if os.name == "nt":
             import queue
+
             self.chunks = queue.Queue()
             threading.Thread(target=self._pump, daemon=True).start()
-        self.rpc("initialize", {"protocolVersion": "2024-11-05", "capabilities": {},
-                                "clientInfo": {"name": "crosslink-translator", "version": "1"}})
-        self.proc.stdin.write(json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}).encode() + b"\n")
+        self.rpc(
+            "initialize",
+            {
+                "protocolVersion": "2024-11-05",
+                "capabilities": {},
+                "clientInfo": {"name": "crosslink-translator", "version": "1"},
+            },
+        )
+        self.proc.stdin.write(
+            json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}).encode() + b"\n"
+        )
         self.proc.stdin.flush()
         self.fresh()
 
@@ -101,21 +123,26 @@ class Session(object):
         """The next output of the session, waiting at most `left` seconds. -> bytes (b"" at its end)"""
         if self.chunks is not None:
             import queue
+
             try:
                 return self.chunks.get(timeout=left)
             except queue.Empty:
                 raise TimeoutError("timeout")
         import select
+
         if not select.select([fd], [], [], left)[0]:
             raise TimeoutError("timeout")
         return os.read(fd, 1 << 20)
 
     def rpc(self, method, params, timeout=None):
         import time
-        timeout = timeout or config.LOCKSTEP_TIMEOUT_S   # read at call time: --verify-timeout changes it
+
+        timeout = timeout or config.LOCKSTEP_TIMEOUT_S  # read at call time: --verify-timeout changes it
         self.rid += 1
-        self.proc.stdin.write(json.dumps({"jsonrpc": "2.0", "id": self.rid, "method": method,
-                                          "params": params}).encode("utf-8") + b"\n")
+        self.proc.stdin.write(
+            json.dumps({"jsonrpc": "2.0", "id": self.rid, "method": method, "params": params}).encode("utf-8")
+            + b"\n"
+        )
         self.proc.stdin.flush()
         end, fd = time.time() + timeout, self.proc.stdout.fileno()
         while True:
@@ -155,11 +182,15 @@ class Session(object):
         doc, err = self.ex("document.inspect", {"bodies": "names", "timeline": "summary"})
         if err:
             raise RuntimeError("document.inspect: " + err)
-        fp = (tuple((t.get("id"), t.get("name")) for t in doc.get("timeline") or []),
-              tuple(doc.get("bodies") or []),
-              tuple(sk.get("name") if isinstance(sk, dict) else sk for sk in doc.get("sketches") or []),
-              doc.get("active_sketch") if not isinstance(doc.get("active_sketch"), dict)
-              else doc["active_sketch"].get("name"), len(doc.get("params") or []))
+        fp = (
+            tuple((t.get("id"), t.get("name")) for t in doc.get("timeline") or []),
+            tuple(doc.get("bodies") or []),
+            tuple(sk.get("name") if isinstance(sk, dict) else sk for sk in doc.get("sketches") or []),
+            doc.get("active_sketch")
+            if not isinstance(doc.get("active_sketch"), dict)
+            else doc["active_sketch"].get("name"),
+            len(doc.get("params") or []),
+        )
         return fp, doc.get("undo") or 0
 
     def touch(self, i):
@@ -183,7 +214,7 @@ class Session(object):
                 return False
         if self.fingerprint()[0] != self.fps[k]:
             return False
-        del self.applied[k:], self.undos[k:], self.touched[k:], self.fps[k + 1:]
+        del self.applied[k:], self.undos[k:], self.touched[k:], self.fps[k + 1 :]
         return True
 
     def apply(self, c):
@@ -194,7 +225,7 @@ class Session(object):
         if err:
             if self.fingerprint()[0] != before[0]:
                 raise RuntimeError("a refused command left something behind")
-            return "error: step {} ({}): {}".format(len(self.applied) + 1, name, err)
+            return f"error: step {len(self.applied) + 1} ({name}): {err}"
         after = self.fingerprint()
         if name.startswith(READ_ONLY):
             n, t = 0, set()
@@ -207,12 +238,15 @@ class Session(object):
             if name == "body.rename":
                 t = {(c.get("params") or {}).get("body"), (c.get("params") or {}).get("name")}
             elif any(k in res for k in ("created_bodies", "changed_bodies", "removed_bodies")):
-                t = set(res.get("created_bodies") or []) | set(res.get("changed_bodies") or []) \
+                t = (
+                    set(res.get("created_bodies") or [])
+                    | set(res.get("changed_bodies") or [])
                     | set(res.get("removed_bodies") or [])
+                )
             elif name.startswith(QUIET_COMMANDS):
                 t = set()
             else:
-                t = None          # not known what it changed: measure everything
+                t = None  # not known what it changed: measure everything
         self.applied.append(c)
         self.undos.append(n)
         self.touched.append(t)
@@ -230,7 +264,7 @@ class Session(object):
             if err:
                 raise RuntimeError("new_design: " + err)
             self.fresh()
-        for c in cmds[len(self.applied):]:
+        for c in cmds[len(self.applied) :]:
             err = self.apply(c)
             if err:
                 return None, None, err
@@ -243,10 +277,13 @@ class Session(object):
             raise RuntimeError("two bodies of one name")
         if self.all_stale:
             self.cache = {}
-        need = [b["name"] for b in world if b["name"] not in self.cache or b["name"] in self.stale
-                or b.get("definition") in self.stale]
+        need = [
+            b["name"]
+            for b in world
+            if b["name"] not in self.cache or b["name"] in self.stale or b.get("definition") in self.stale
+        ]
         for i in range(0, len(need), 400):
-            got, err = self.ex("inspect.measure", {"bodies": need[i:i + 400]})
+            got, err = self.ex("inspect.measure", {"bodies": need[i : i + 400]})
             if err:
                 raise RuntimeError("inspect.measure: " + err)
             for b in got.get("bodies") or []:
@@ -286,5 +323,5 @@ def _lockstep_session(cli, cmds):
         end_session()
         st = lockstep_stats.setdefault(tid, {})
         st["session_failed"] = st.get("session_failed", 0) + 1
-        st["session_error"] = "{}: {}".format(type(e).__name__, e)[:200]
+        st["session_error"] = f"{type(e).__name__}: {e}"[:200]
         return None

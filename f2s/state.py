@@ -9,10 +9,10 @@
 vol_offset = {}
 
 
-lockstep_timeline = {}   # thread id -> SolidCraft's timeline of the last successful build
-lockstep_snaps = {}      # thread id -> the last builds: [(commands, bodies as measured, features per body)]
-lockstep_stats = {}      # thread id -> {"full": n, "fast": n, "measured": bodies measured on the fast path}
-lockstep_sessions = {}   # thread id -> Session
+lockstep_timeline = {}  # thread id -> SolidCraft's timeline of the last successful build
+lockstep_snaps = {}  # thread id -> the last builds: [(commands, bodies as measured, features per body)]
+lockstep_stats = {}  # thread id -> {"full": n, "fast": n, "measured": bodies measured on the fast path}
+lockstep_sessions = {}  # thread id -> Session
 
 
 # 3 Dec: a body SolidCraft refuses to import from Fusion's state file. In one assembly Fusion's

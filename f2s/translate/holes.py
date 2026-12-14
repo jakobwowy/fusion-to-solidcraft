@@ -7,6 +7,7 @@ from f2s.errors import Skip
 from f2s.geometry.vec import _dot
 from f2s.model.values import _mm, _unwrap, _x
 
+
 def _hole_positions(p):
     """Every point the hole is drilled at, in world millimetres.
 
@@ -41,8 +42,11 @@ def _hole_ends(x, positions, diameter, direction):
     if not u or sorted(abs(c) for c in u)[2] < 1 - 1e-9:
         raise Skip("hole to a face along an axis that is not X, Y or Z")
     k = max(range(3), key=lambda i: abs(u[i]))
-    cyl = [f for f in x.get("faces") or [] if (f.get("surface") or {}).get("type") == "Cylinder"
-           and f.get("bbox_mm")]
+    cyl = [
+        f
+        for f in x.get("faces") or []
+        if (f.get("surface") or {}).get("type") == "Cylinder" and f.get("bbox_mm")
+    ]
     ends = []
     for pos in positions:
         lo = hi = None
@@ -87,7 +91,7 @@ def emit_hole(step, out, ctx):
             raise Skip("countersink has no recorded diameter or angle")
         params.update(type="countersink", cs_diameter=cd, cs_angle=ca)
     elif kind != 0:
-        raise Skip("hole type {} unknown".format(kind))
+        raise Skip(f"hole type {kind} unknown")
     # Tap types: 0 none, 1 clearance (a plain hole of that diameter), 2 tapped, 3 taper tapped.
     tap = p.get("holeTapType") or 0
     if tap == 2:
@@ -108,7 +112,7 @@ def emit_hole(step, out, ctx):
     elif etype == "OneSideToExtentDefinition":
         ends = _hole_ends(x, positions, d, direction)
     elif etype not in ("ThroughAllExtentDefinition", "AllExtentDefinition"):
-        raise Skip("hole extent {} is not translated yet".format(etype))
+        raise Skip(f"hole extent {etype} is not translated yet")
     tip = _unwrap(p.get("tipAngle"))
     if depth and tip and not str(tip).startswith("180"):
         if params["type"] == "simple":
@@ -117,9 +121,7 @@ def emit_hole(step, out, ctx):
     for i, pos in enumerate(positions):
         if ends:
             # Start where the hole enters the material and drill to where Fusion's stopped.
-            out.append({"command": "solid.hole", "params": dict(params, position=ends[i][0],
-                                                                to=ends[i][1])})
+            out.append({"command": "solid.hole", "params": dict(params, position=ends[i][0], to=ends[i][1])})
         else:
             out.append({"command": "solid.hole", "params": dict(params, position=pos)})
-    return {"diameter": d, "type": params["type"], "thread": params.get("thread"),
-            "holes": len(positions)}
+    return {"diameter": d, "type": params["type"], "thread": params.get("thread"), "holes": len(positions)}

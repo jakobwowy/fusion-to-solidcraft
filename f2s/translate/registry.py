@@ -1,7 +1,15 @@
 # SPDX-License-Identifier: Apache-2.0
 """Fusion feature type -> handler."""
 
-from f2s.translate.bodies import emit_combine, emit_copy_body, emit_mirror, emit_move, emit_remove, emit_scale, emit_split
+from f2s.translate.bodies import (
+    emit_combine,
+    emit_copy_body,
+    emit_mirror,
+    emit_move,
+    emit_remove,
+    emit_scale,
+    emit_split,
+)
 from f2s.translate.edges import emit_chamfer, emit_draft, emit_fillet, emit_offset_faces, emit_shell
 from f2s.translate.extrude import emit_extrude
 from f2s.translate.holes import emit_hole

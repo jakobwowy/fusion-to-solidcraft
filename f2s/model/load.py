@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Preparing a loaded timeline document: linked bodies, names, the saved marker."""
 
+
 def expand_linked(doc):
     """Schema 25 writes the bodies of a linked design once (`linked_sets`) and a marker
     {"linked_set": n} where they stand in a body list; put the records back."""
@@ -27,13 +28,19 @@ def expand_linked(doc):
 
 def _same_bodies(a, b):
     """Two body lists that are the same bodies (name, component, volume)."""
+
     def sig(lst):
-        return sorted(((x.get("name") or ""), (x.get("component") or ""), x.get("volume_mm3") or 0.0)
-                      for x in lst if isinstance(x, dict) and x.get("solid") is not False)
+        return sorted(
+            ((x.get("name") or ""), (x.get("component") or ""), x.get("volume_mm3") or 0.0)
+            for x in lst
+            if isinstance(x, dict) and x.get("solid") is not False
+        )
+
     sa, sb = sig(a), sig(b)
     return len(sa) == len(sb) and all(
         x[0] == y[0] and x[1] == y[1] and abs(x[2] - y[2]) <= 1e-6 * max(abs(x[2]), abs(y[2]), 1.0)
-        for x, y in zip(sa, sb))
+        for x, y in zip(sa, sb)
+    )
 
 
 def saved_marker(doc):
@@ -69,8 +76,12 @@ def disambiguate_bodies(doc):
 
     def walk(o, fn):
         if isinstance(o, dict):
-            if isinstance(o.get("name"), str) and isinstance(o.get("component"), str) and \
-                    ("bbox_mm" in o or "solid" in o) and "entity" not in o:
+            if (
+                isinstance(o.get("name"), str)
+                and isinstance(o.get("component"), str)
+                and ("bbox_mm" in o or "solid" in o)
+                and "entity" not in o
+            ):
                 fn(o)
             for v in o.values():
                 walk(v, fn)

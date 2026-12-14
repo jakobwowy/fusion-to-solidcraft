@@ -21,7 +21,10 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from f2s.cli import main, utf8_output  # noqa: E402
-from f2s.config import DEFAULT_CLI, find_cli  # noqa: E402,F401  (build_library and the golden tests import these)
+from f2s.config import (  # noqa: E402,F401  (build_library and the golden tests import these)
+    DEFAULT_CLI,
+    find_cli,
+)
 
 if __name__ == "__main__":
     utf8_output()

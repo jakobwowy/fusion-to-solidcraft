@@ -8,6 +8,7 @@ from f2s.geometry.vec import _cross, _dot
 from f2s.model.values import _is_zero, _x, expr, op_of
 from f2s.translate.sketch import profiles_param
 
+
 def emit_extrude(step, out, ctx):
     """One extrude per kind of profile: Fusion takes regions and texts in one feature, here
     each text is drawn as its own outline sketch and extruded with the same settings."""
@@ -31,8 +32,11 @@ def _emit_extrude_one(step, out, ctx):
     d = expr(step.get("distance"))
     to = step.get("to_point")
     if not d and not to:
-        raise Skip("no distance expression and no target ({})".format(
-            step.get("extent_definition") or "unknown extent"))
+        raise Skip(
+            "no distance expression and no target ({})".format(
+                step.get("extent_definition") or "unknown extent"
+            )
+        )
 
     if d:
         params = {"distance": d}
@@ -97,16 +101,16 @@ def _start_offset(step, ctx, from_sketch):
     if not _is_zero(off):
         # Which way Fusion counts its own start offset has not been checked against a real
         # design yet; a guessed sign would put the solid on the wrong side.
-        raise Skip("extrude start {} with offset {} not translated".format(kind, off))
+        raise Skip(f"extrude start {kind} with offset {off} not translated")
     if kind == "OffsetStartDefinition":
         return None
     if kind != "FromEntityStartDefinition":
-        raise Skip("extrude start {} not translated".format(kind))
+        raise Skip(f"extrude start {kind} not translated")
     if not from_sketch:
         raise Skip("extrude from a body face that starts at an object")
     sketches = {p.get("sketch") for p in step.get("profiles") or [] if p.get("sketch")}
     frame = (ctx.get("frames") or {}).get(next(iter(sketches))) if len(sketches) == 1 else None
-    ent = (((_x(step).get("props") or {}).get("startExtent") or {}).get("entity") or {})
+    ent = ((_x(step).get("props") or {}).get("startExtent") or {}).get("entity") or {}
     surf = (ent.get("face") or {}).get("surface") or {}
     if not frame or surf.get("type") != "Plane" or not surf.get("origin") or not surf.get("normal"):
         raise Skip("extrude starts at an object that is not a recorded plane")
@@ -118,4 +122,4 @@ def _start_offset(step, ctx, from_sketch):
         raise Skip("extrude starts at a face that is not parallel to its sketch")
     d = _dot([a - b for a, b in zip(surf["origin"], frame["origin"])], n) / ln
     d = round(d, 6)
-    return None if abs(d) < 1e-9 else "{} mm".format(d)
+    return None if abs(d) < 1e-9 else f"{d} mm"

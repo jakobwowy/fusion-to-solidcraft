@@ -1,6 +1,6 @@
 # Target architecture (draft)
 
-Status: proposal, not yet agreed. Written 2026-12-14 after two test designs (7 and 33 timeline
+Status: agreed 2026-12-14. Written 2026-12-14 after two test designs (7 and 33 timeline
 steps) and four fixes on top of upstream `ab6bd5a`.
 
 ## Why change the structure
@@ -117,14 +117,12 @@ designs get their remaining steps.
 
 ## Upstream
 
-The fork diverges from `kreuzhofer/fusion-to-solidcraft` with phase 1; after that, upstream changes
-come over by hand. The four fixes made before the restructuring (extrude start at a face, origin
-plane frames, holes on several sketch points, holes to a face) are small and self-contained and
-can be offered upstream as they are.
+The fork diverges from `kreuzhofer/fusion-to-solidcraft` with phase 1; upstream changes come over by
+hand where they help. The fixes made here are not offered upstream for now.
 
-## Open decisions
+## Decisions (2026-12-14)
 
-1. Offer the four fixes upstream before phase 1?
-2. Which designs form the corpus (and does the archive allow 20 to 30 extractions in one run)?
-3. Extractor restructuring: after phase 5, or as soon as phase 5 needs extractor changes (face
-   loops will need them)?
+1. No pull requests upstream before the restructuring.
+2. Corpus: 20 to 30 mixed designs from the owner's archive, extracted in one run.
+3. The extractor is changed only as far as a phase needs it (face loops for phase 5); its own
+   restructuring comes later.

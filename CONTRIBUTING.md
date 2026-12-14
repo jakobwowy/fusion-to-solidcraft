@@ -70,13 +70,13 @@ designs the new schema concerns, so a run reads only those again, not the whole 
 
 ## Prove it
 
-1. **A golden case.** `golden/run_golden.py` builds invented parts whose volume is known in closed
+1. **A golden case.** `tests/golden/run_golden.py` builds invented parts whose volume is known in closed
    form and compares the result. Add a case for your feature: write its timeline the way the
    extractor emits it (copy the shape of a real record, with invented numbers), and compute the
    expected volume by hand. Use a shape from geometry, never a design of your own.
    The negative control uses `LoftFeature` as the example of a feature without a mapping; if you
    add loft, give the control another unmapped type.
-2. **The suite passes:** `python3 golden/run_golden.py` ends with `all golden cases pass`.
+2. **The suite passes:** `python3 tests/golden/run_golden.py` ends with `all golden cases pass`.
 3. **Your library gets better, nothing gets worse.** Run the translator before and after the change
    into separate folders and compare:
 

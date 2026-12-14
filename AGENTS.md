@@ -49,7 +49,7 @@ Commands are for macOS; on Windows type `py` instead of `python3`.
   finds it inside the app on macOS and in the usual Windows folders, otherwise set `SOLIDCRAFT_CLI`).
 - Free disk: about 60 MB per design. Memory: Fusion grows while it extracts; with less than 64 GB
   of RAM plan `--mem-cap` for the loop (README step 0).
-- `python3 golden/run_golden.py` must end with `all golden cases pass`. If it does not, the
+- `python3 tests/golden/run_golden.py` must end with `all golden cases pass`. If it does not, the
   SolidCraft version differs from the one this toolkit was tested with: report that first.
 - With the person's go: Fusion started once, then `python3 install.py --addin`.
 
@@ -125,7 +125,7 @@ Work in rounds, the biggest cause first:
      again (`still_current` says what each schema changed); ask the person before such a pass.
    - **Freeze it**: if neither is possible, the step's result is taken from Fusion and the steps
      around it stay editable. `next_pass.py` and the loop do this by themselves.
-3. Run `python3 golden/run_golden.py`. Then run the translator again into the same `--outdir` (it
+3. Run `python3 tests/golden/run_golden.py`. Then run the translator again into the same `--outdir` (it
    rebuilds only what changed) and compare with the run before:
 
        python3 compare_runs.py <old rebuild-report.json> ~/cad/fusion-rebuild/rebuild-report.json

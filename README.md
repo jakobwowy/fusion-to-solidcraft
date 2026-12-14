@@ -301,7 +301,7 @@ import has no history worth keeping and stays geometry only.
 | `migrate.py` | imports each STEP of step 2 into SolidCraft and compares volume and area with Fusion's (`migration-report.json`); a quick check of the geometry route alone |
 | `build_library.py` | one `.solidcraft` per design by the best route available, and `library.json` saying which |
 | `f3d_inventory.py` | an HTML contact sheet of the F3D previews |
-| `golden/run_golden.py` | the translator's regression suite (needs `solidcraft-cli`, not Fusion) |
+| `tests/golden/run_golden.py` | the translator's regression suite (needs `solidcraft-cli`, not Fusion) |
 
 Each prints `--help`.
 
@@ -323,7 +323,7 @@ A rebuild is checked against Fusion's numbers, not against "it built":
 - **Nothing is dropped silently:** an untranslated step is listed in the coverage report with a
   reason; an unreadable selection is recorded as such in the timeline.
 
-`golden/run_golden.py` is the regression suite for the translator. It writes timelines for
+`tests/golden/run_golden.py` is the regression suite for the translator. It writes timelines for
 invented shapes whose volumes are known in closed form (a rounded plate, a chamfered block, a
 shelled box, a parametric plate rebuilt at a second thickness, a constrained sketch) plus negative
 controls (an unmapped feature type and a suppressed feature, which must be reported, not

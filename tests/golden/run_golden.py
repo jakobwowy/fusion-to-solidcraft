@@ -20,8 +20,9 @@ import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-TRANSLATOR = os.path.join(os.path.dirname(HERE), "timeline_to_solidcraft.py")
-sys.path.insert(0, os.path.dirname(HERE))
+ROOT = os.path.dirname(os.path.dirname(HERE))
+TRANSLATOR = os.path.join(ROOT, "timeline_to_solidcraft.py")
+sys.path.insert(0, ROOT)
 from timeline_to_solidcraft import find_cli  # noqa: E402
 
 CLI = find_cli()

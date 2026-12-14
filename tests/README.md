@@ -1,0 +1,24 @@
+# Tests
+
+Three checks, in this order. A change that only moves or restructures code must pass all three
+with no difference; a change that alters behavior must pass the first two and may change the
+third only for the better.
+
+1. **Static check.** `ruff check f2s timeline_to_solidcraft.py tests` (rules in `ruff.toml`:
+   pyflakes, import order, pyupgrade). Catches names that a move left undefined, which matters
+   for code the corpus never runs.
+2. **Golden cases.** `python3 tests/golden/run_golden.py` builds invented parts whose volume (and
+   for some the bounding box) is known in closed form. Must end with `all golden cases pass`.
+   Every fix adds a case that fails without it.
+3. **Corpus.** `tests/corpus/regress.py` translates a local folder of real timelines and
+   compares two runs:
+
+       python3 tests/corpus/regress.py run CORPUS OUT_BEFORE      # on the commit before
+       python3 tests/corpus/regress.py run CORPUS OUT_AFTER       # on the change
+       python3 tests/corpus/regress.py diff OUT_BEFORE OUT_AFTER
+
+   Exit 0: every script identical. Exit 1: scripts changed, no design worse. Exit 2: a design got
+   worse or went missing. The corpus is design data and stays out of this repository; export the
+   intermediate states for it (`next_pass.py`) so the frozen-state path is exercised too.
+
+Note the SolidCraft version with a baseline: a new engine can change the scripts by itself.

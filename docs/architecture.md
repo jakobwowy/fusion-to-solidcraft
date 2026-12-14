@@ -79,7 +79,7 @@ f2s/
 timeline_to_solidcraft.py   thin entry point, same flags as today
 tests/
   unit/           geometry and model functions, no SolidCraft needed
-  golden/         today's golden cases, moved here
+  golden/         the golden cases (invented parts, volumes known in closed form)
   corpus/         regression runner over local real timelines (never committed)
 ```
 

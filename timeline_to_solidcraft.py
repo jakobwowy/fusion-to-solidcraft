@@ -1117,13 +1117,30 @@ def emit_combine(step, out, ctx):
     return {"target": target[0], "tools": tools, "operation": op}
 
 
+def _hole_positions(p):
+    """Every point the hole is drilled at, in world millimetres.
+
+    One Fusion hole feature can sit on several sketch points; `position` is only the first of
+    them, so drilling at it alone left the others out.
+    """
+    pd = p.get("holePositionDefinition") or {}
+    items = ((pd.get("sketchPoints") or {}).get("items") or []) if isinstance(pd, dict) else []
+    if items and (pd.get("sketchPoints") or {}).get("count", len(items)) > len(items):
+        raise Skip("hole sits on more sketch points than were recorded")
+    pts = [i.get("world") for i in items if isinstance(i, dict)]
+    if items and all(isinstance(q, list) and len(q) == 3 for q in pts):
+        return pts
+    pos = _unwrap(p.get("position"))
+    return [pos] if pos else []
+
+
 def emit_hole(step, out, ctx):
     x = _x(step)
     p = x.get("props") or {}
-    pos, d = _unwrap(p.get("position")), _unwrap(p.get("holeDiameter"))
-    if not pos or not d:
+    positions, d = _hole_positions(p), _unwrap(p.get("holeDiameter"))
+    if not positions or not d:
         raise Skip("hole has no recorded position or diameter")
-    params = {"position": pos, "diameter": d, "type": "simple"}
+    params = {"diameter": d, "type": "simple"}
     # Fusion's hole types: 0 simple, 1 counterbore, 2 countersink.
     kind = p.get("holeType") or 0
     if kind == 1:
@@ -1161,8 +1178,10 @@ def emit_hole(step, out, ctx):
         if params["type"] == "simple":
             params["type"] = "drilled"
         params["tip_angle"] = tip
-    out.append({"command": "solid.hole", "params": params})
-    return {"diameter": d, "type": params["type"], "thread": params.get("thread")}
+    for pos in positions:
+        out.append({"command": "solid.hole", "params": dict(params, position=pos)})
+    return {"diameter": d, "type": params["type"], "thread": params.get("thread"),
+            "holes": len(positions)}
 
 
 def emit_remove(step, out, ctx):

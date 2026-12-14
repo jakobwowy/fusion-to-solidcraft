@@ -116,6 +116,8 @@ Which designs are read:
   y along -X; naming the plane "XZ" (SolidCraft: x along X, y along -Z) turned the part 90 degrees about Y with
   the same volume. Where the recorded frame differs from SolidCraft's, the frame is given. `PLANE_FRAMES["XZ"]`
   now holds SolidCraft's actual XZ frame.
+- A hole on several sketch points is drilled at every one of them. Before, only `position` (the first point) got
+  a hole.
 
 ## Documentation
 

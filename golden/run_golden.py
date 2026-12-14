@@ -196,9 +196,44 @@ def case_zup_xz_sketch():
     return doc, W * H * T, 2, {"min": [-3, 0, -20], "max": [-1, T, -10]}
 
 
+def _hole_step(index, positions, diameter, extent, faces=None):
+    """A HoleFeature record as the extractor writes it: sketch points in world millimetres."""
+    items = [{"_": "sketch_point", "at": q[:2], "world": q, "sketch": "Sketch1"} for q in positions]
+    x = {"props": {
+        "type": "HoleFeature", "direction": {"_": "vector", "v": [0.0, 0.0, -1.0]},
+        "extentDefinition": extent,
+        "holeDiameter": {"_": "parameter", "expression": "{} mm".format(diameter),
+                         "value": diameter / 10.0, "unit": "mm"},
+        "holePositionDefinition": {"_": "object", "type": "SketchPointsHolePositionDefinition",
+                                   "sketchPoints": {"_": "list", "type": "ObjectCollection",
+                                                    "count": len(items), "items": items}},
+        "holeTapType": 0, "holeType": 0,
+        "position": {"_": "point", "mm": positions[0]},
+        "tipAngle": {"_": "parameter", "expression": "180.00 deg", "value": math.pi, "unit": "deg"}}}
+    if faces is not None:
+        x["faces"], x["face_count"] = faces, len(faces)
+    return {"index": index, "name": "Hole1", "entity": "HoleFeature", "suppressed": False,
+            "extent_definition": extent["type"], "x": x}
+
+
+def case_holes_at_sketch_points():
+    """One hole feature on two sketch points: both must be drilled, not only the first."""
+    W, H, T, D = 60.0, 20.0, 10.0, 4.0
+    doc = design("HolesAtSketchPoints", [], [
+        {"index": 0, "name": "Sketch1", "entity": "Sketch", "suppressed": False,
+         "sketch": sketch_rect(W, H)},
+        {"index": 1, "name": "Extrude1", "entity": "ExtrudeFeature", "suppressed": False,
+         "distance": {"expression": "10 mm", "value_mm": T}, "operation": "3",
+         "profiles": [{"sketch": "Sketch1", "point": [W / 2, H / 2], "area_mm2": W * H}]},
+        _hole_step(2, [[15.0, 10.0, T], [45.0, 10.0, T]], D,
+                   {"_": "object", "type": "ThroughAllExtentDefinition"})])
+    return doc, W * H * T - 2 * math.pi * (D / 2) ** 2 * T, 3
+
+
 CASES = [case_rounded_plate, case_chamfered_block, case_shelled_box,
          case_parametric_rebuild, case_negative_controls,
-         case_constrained_sketch, case_start_at_face, case_zup_xz_sketch]
+         case_constrained_sketch, case_start_at_face, case_zup_xz_sketch,
+         case_holes_at_sketch_points]
 
 
 def run(cmd):

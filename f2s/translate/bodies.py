@@ -3,7 +3,7 @@
 
 from f2s.errors import Skip
 from f2s.geometry.frames import _plane_of
-from f2s.model.values import _unwrap, _x
+from f2s.model.values import _unwrap, _x, inp, prop
 from f2s.translate.context import _body_names, sc_bodies, sc_body
 from f2s.verify.match import _sig, match_bodies
 
@@ -14,7 +14,7 @@ def emit_move(step, out, ctx):
     names = _body_names(ins.get("inputEntities"))
     if not names:
         raise Skip("move has no recorded bodies")
-    m = ((x.get("props") or {}).get("transform") or {}).get("row_major_cm") or step.get("transform")
+    m = prop(step, "transform", "row_major_cm") or step.get("transform")
     if not m or len(m) < 12:
         raise Skip("move has no transform")
     m = [round(v, 12) for v in m[:12]]
@@ -51,17 +51,17 @@ def emit_combine(step, out, ctx):
     }
     if step.get("keep_tools"):
         params["keep_tools"] = True
-    if (x.get("props") or {}).get("isNewComponent"):
+    if prop(step, "isNewComponent"):
         raise Skip("combine into a new component")
     out.append({"command": "solid.combine", "params": params})
     return {"target": target[0], "tools": tools, "operation": op}
 
 
 def emit_remove(step, out, ctx):
-    x = _x(step)
+    _x(step)  # no feature data: Skip with that reason
     names = []
     try:
-        names = _body_names((x.get("inputs") or {}).get("body"))
+        names = _body_names(inp(step, "body"))
     except Skip:
         names = []
     if not names:
@@ -113,11 +113,11 @@ def emit_mirror(step, out, ctx):
     x = _x(step)
     ins = x.get("inputs") or {}
     names = _body_names(ins.get("inputEntities"))
-    plane = _plane_of(ins.get("mirrorPlane")) or _plane_of((x.get("props") or {}).get("mirrorPlane"))
+    plane = _plane_of(ins.get("mirrorPlane")) or _plane_of(prop(step, "mirrorPlane"))
     if not names or not plane:
         raise Skip("mirror has no recorded bodies or plane")
     params = {"bodies": [b for n in names for b in sc_bodies(n, ctx)], "plane": plane}
-    if (x.get("props") or {}).get("isCombine"):
+    if prop(step, "isCombine"):
         params["combine"] = True
     out.append({"command": "solid.mirror", "params": params})
     return {"bodies": names}
@@ -153,8 +153,8 @@ def emit_split(step, out, ctx):
 
 
 def emit_copy_body(step, out, ctx):
-    x = _x(step)
-    names = _body_names((x.get("inputs") or {}).get("sourceBody") or (x.get("props") or {}).get("sourceBody"))
+    _x(step)  # no feature data: Skip with that reason
+    names = _body_names(inp(step, "sourceBody") or prop(step, "sourceBody"))
     if not names:
         raise Skip("copy has no recorded source body")
     out.append(

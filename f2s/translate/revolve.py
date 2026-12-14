@@ -3,7 +3,7 @@
 
 from f2s.errors import Skip
 from f2s.geometry.frames import axis_lies_in, to_world, world_axis
-from f2s.model.values import expr, op_of
+from f2s.model.values import expr, op_of, prop
 from f2s.translate.sketch import profiles_param
 
 
@@ -12,7 +12,7 @@ def emit_revolve(step, out, ctx):
     # Crosslink 2026-11-15 (evening): an axis that is a sketch line is recorded in that
     # sketch's own coordinates. Example: a line along the sketch's y on the XZ plane is the
     # world Z axis, and was read as "Y". Bring it into the world through the sketch's frame.
-    ax_sketch = (((step.get("x") or {}).get("props") or {}).get("axis") or {}).get("sketch")
+    ax_sketch = prop(step, "axis", "sketch")
     frame = (ctx.get("frames") or {}).get(ax_sketch) if ax_sketch else None
     if axis and axis.get("kind") == "SketchLine" and frame and axis.get("start") and axis.get("end"):
         axis = dict(axis, start=to_world(frame, axis["start"]), end=to_world(frame, axis["end"]))

@@ -2,7 +2,7 @@
 """Fillet, chamfer, shell, draft, offset faces."""
 
 from f2s.errors import Skip
-from f2s.model.values import expr
+from f2s.model.values import expr, inp
 
 
 def _sets_of(step, size_keys):
@@ -130,7 +130,7 @@ def emit_offset_faces(step, out, ctx):
     pts = step.get("face_points")
     # Crosslink 2026-11-15: prefer the faces read before the step. The older points lie on the
     # faces after they moved, where the rebuild has nothing yet.
-    ins = ((step.get("x") or {}).get("inputs") or {}).get("inputFaces")
+    ins = inp(step, "inputFaces")
     if (
         isinstance(ins, dict)
         and ins.get("_") == "list"

@@ -4,7 +4,7 @@
 from f2s.errors import Skip
 from f2s.geometry.frames import frame_normal
 from f2s.geometry.planes import offset_along, parallel
-from f2s.model.values import _is_zero, _x, expr, op_of
+from f2s.model.values import _is_zero, _x, expr, op_of, prop
 from f2s.translate.sketch import profiles_param
 
 
@@ -109,7 +109,8 @@ def _start_offset(step, ctx, from_sketch):
         raise Skip("extrude from a body face that starts at an object")
     sketches = {p.get("sketch") for p in step.get("profiles") or [] if p.get("sketch")}
     frame = (ctx.get("frames") or {}).get(next(iter(sketches))) if len(sketches) == 1 else None
-    ent = ((_x(step).get("props") or {}).get("startExtent") or {}).get("entity") or {}
+    _x(step)  # no feature data at all: say so rather than "not a recorded plane"
+    ent = prop(step, "startExtent", "entity") or {}
     surf = (ent.get("face") or {}).get("surface") or {}
     if not frame or surf.get("type") != "Plane" or not surf.get("origin") or not surf.get("normal"):
         raise Skip("extrude starts at an object that is not a recorded plane")

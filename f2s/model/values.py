@@ -91,6 +91,31 @@ def _x(step):
     return x
 
 
+# Where a step's values live. The extractor writes a curated set of fields flat on the step
+# (`distance`, `profiles`, `edge_sets`, ...) and the feature's full reflection under `x`:
+# `x.props` (its properties, read after the step) and `x.inputs` (what it works on, read with the
+# timeline rolled back to just before it). On a corpus of 32 designs the flat fields and their
+# counterparts in `x.props` never disagreed; the reflection holds more (a hole's target face, a
+# symmetric flag the flat record leaves out). `tools/field_inventory.py` lists, per feature type,
+# what is where.
+
+
+def _walk(v, path):
+    for k in path:
+        v = v.get(k) if isinstance(v, dict) else None
+    return v
+
+
+def prop(step, *path):
+    """step.x.props[path[0]][path[1]]..., or None where any level is missing."""
+    return _walk((step.get("x") or {}).get("props"), path)
+
+
+def inp(step, *path):
+    """step.x.inputs[path[0]][path[1]]..., or None where any level is missing."""
+    return _walk((step.get("x") or {}).get("inputs"), path)
+
+
 def _unwrap(v):
     """A parameter record -> its expression; a point/vector record -> its numbers."""
     if isinstance(v, dict):

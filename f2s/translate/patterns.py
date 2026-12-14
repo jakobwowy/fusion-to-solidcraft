@@ -2,13 +2,13 @@
 """Rectangular and circular patterns."""
 
 from f2s.errors import Skip
-from f2s.model.values import _unwrap, _x
+from f2s.model.values import _unwrap, _x, inp, prop
 from f2s.translate.context import sc_bodies
 
 
-def _pattern_subject(x, ctx):
+def _pattern_subject(step, ctx):
     """What a pattern repeats -> {"features": [...]} or {"bodies": [...]} in the rebuild."""
-    ie = (x.get("inputs") or {}).get("inputEntities") or (x.get("props") or {}).get("inputEntities")
+    ie = inp(step, "inputEntities") or prop(step, "inputEntities")
     if not isinstance(ie, dict) or not ie.get("items"):
         raise Skip("pattern has no recorded inputs")
     if ie.get("count", 0) > len(ie["items"]):
@@ -40,7 +40,7 @@ def _count_of(v):
 def emit_rect_pattern(step, out, ctx):
     x = _x(step)
     pr = x.get("props") or {}
-    params = _pattern_subject(x, ctx)
+    params = _pattern_subject(step, ctx)
     extent = pr.get("patternDistanceType") == 0  # 0: distance is first to last, 1: spacing
     for n, (dk, qk, sk, sym) in enumerate(
         (
@@ -70,8 +70,8 @@ def emit_rect_pattern(step, out, ctx):
 def emit_circ_pattern(step, out, ctx):
     x = _x(step)
     pr = x.get("props") or {}
-    params = _pattern_subject(x, ctx)
-    ax = pr.get("axis") or (x.get("inputs") or {}).get("axis")
+    params = _pattern_subject(step, ctx)
+    ax = pr.get("axis") or inp(step, "axis")
     if not isinstance(ax, dict):
         raise Skip("pattern axis was not recorded")
     kind = ax.get("_")

@@ -88,6 +88,16 @@ such as `Extrude(profiles, distance, start, extent, operation, taper, ...)` buil
 `model.records`, which also decides where each value comes from (flat field or `x.props`) and
 reports a missing one with the reason that ends up in the coverage file.
 
+**Revised in phase 3 (2026-12-14).** Measured on the corpus, the flat fields and their
+counterparts in `x.props` never disagree (95 extrudes, six paired fields): the flat record is a
+curated subset of the reflection, not a second truth. So there is no precedence rule to enforce,
+and record classes for every family would wrap fields that are already clean. Phase 3 therefore
+does two smaller things: `model.values.prop(step, ...)` and `inp(step, ...)` replace the nested
+`.get(...) or {}` chains into `x.props` / `x.inputs`, and `tools/field_inventory.py` lists per
+feature type what is recorded flat and what only in the reflection (the hole handler, for example,
+never read the flat `to_point` the extractor writes). A record class comes with the first real
+rework of a family, starting with the edge operations in phase 5.
+
 ## Safety net: byte-identical output
 
 Before any code moves, record a baseline: the `.sc` script and the coverage file of every golden
@@ -108,8 +118,8 @@ runner takes a local folder; the repository only holds the runner and invented g
 | 0 | Baseline and regression runner; a corpus of 20 to 30 real designs | runner, local baseline |
 | 1 | Move code into the package unchanged, entry point stays | scripts identical |
 | 2 | Geometry layer: frames, planes, picks out of the handlers | scripts identical |
-| 3 | Model layer: normalized records, handlers switched one group at a time | scripts identical |
-| 4 | Unit tests for geometry and records | tests |
+| 3 | Model layer: accessors for `x.props` / `x.inputs`, field inventory (revised, see above) | scripts identical |
+| 4 | Unit tests for geometry and the model accessors | tests |
 | 5 | Features on the new base: face-loop edge picks (chamfer, fillet), construction planes and splits, steps that do nothing in Fusion | coverage better, nothing worse |
 
 Phases 1 to 3 change no behavior and can be stopped after any commit. Phase 5 is where the test

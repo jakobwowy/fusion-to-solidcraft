@@ -93,11 +93,19 @@ def _compare(old, new):
 
 def _script(path, run_root):
     """A script with its run's own folder written as <run>: an assembly links the designs of the
-    run it belongs to by absolute path (schema 29), which differs between two runs."""
+    run it belongs to by absolute path (schema 29). That folder differs between two runs, and a
+    run moved after it was made (a new reference) still names the folder it was made in, so a
+    path is cut at the first folder that stands at the top of the run."""
+    import re
+
     with open(path, encoding="utf-8") as fh:
         text = fh.read()
-    root = os.path.abspath(run_root)
-    return json.loads(text.replace(json.dumps(root)[1:-1], "<run>"))
+    tops = [d for d in os.listdir(run_root) if os.path.isdir(os.path.join(run_root, d))]
+    for top in tops:
+        text = re.sub(
+            r'"(?:[^"\\]|\\.)*?/' + re.escape(json.dumps(top)[1:-1]) + r"/", '"<run>/' + top + "/", text
+        )
+    return json.loads(text)
 
 
 def diff(args):

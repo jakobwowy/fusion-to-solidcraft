@@ -42,6 +42,34 @@ def use_frozen_state(step, cmds, mark, ctx, cli, rec):
                 left_out="changes no solid body",
             )
             return True
+        if step.get("entity") == "Occurrence" and names0.matched == len(solid):
+            # A placement that takes its bodies away (KugelVentil: the second record of a linked
+            # servo, after which its ten bodies are gone from Fusion's lists and from the final
+            # design). Every Fusion body still has its partner; the rebuild's other bodies are
+            # what the placement took away, so they go here instead of steps later.
+            used = {b for pair in (names0.pairs or []) if pair for b in pair}
+            gone = [b.get("name") for b in ctx["built"] if b.get("name") not in used]
+            if gone:
+                cmds.append({"command": "solid.remove", "params": {"bodies": gone}})
+                built, err = lockstep(cli, cmds)
+                if not err:
+                    names1, ok1, groups1 = match_bodies(solid, built)
+                    if ok1:
+                        ctx.update(built=built, names=names1, groups=groups1)
+                        rec.update(
+                            status="translated",
+                            commands=1,
+                            not_translated_because=rec.pop("reason", None),
+                            bodies_removed=len(gone),
+                            lockstep={
+                                "fusion_bodies": len(solid),
+                                "built_bodies": len(built),
+                                "matched": names1.matched,
+                                "ok": True,
+                            },
+                        )
+                        return True
+                del cmds[mark:]
         return False
     if not (st.get("frozen") and st.get("file")) or not isinstance(after, list):
         return False

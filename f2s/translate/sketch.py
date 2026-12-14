@@ -144,6 +144,16 @@ def emit_sketch(step, out, ctx):
                         },
                     }
                 )
+            elif kind in ("fitted_spline", "fixed_spline", "control_spline") and exact_spline(
+                c, frame_2d=True
+            ):
+                # The curve itself: a clamped uniform B-spline of degree 3 or 5 without weights is
+                # exactly what SolidCraft's control point spline of that degree draws. A fit through
+                # samples only came close (VentilMotor: a region 0.3 mm2 off, so its profile was
+                # not found again).
+                deg, cps = exact_spline(c, frame_2d=True)
+                cmd = "sketch.spline.control_point_5" if deg == 5 else "sketch.spline.control_point"
+                out.append({"command": cmd, "params": {"points": cps, "construction": cons}})
             elif kind in ("fitted_spline", "fixed_spline", "control_spline", "conic") and c.get("samples"):
                 # Crosslink 2026-11-15 (schema 18): points Fusion measured along the curve. A
                 # fit spline through them follows the real shape closely; the original's own
@@ -439,16 +449,50 @@ def match_profiles(profs, ctx):
             fa, fc = f.get("area_mm2"), f.get("centroid_sketch")
             if fa is None or not fc or (prof.get("sketch"), f.get("index")) in used:
                 continue
-            if abs(fa - area) > 0.01 * max(area, fa) + 1e-6:
+            # 1 % of the area, and 1e-4 mm2 / 1e-3 mm absolute for slivers: a region of 0.0002 mm2
+            # that Fusion makes into a body of its own reads 2 % apart in the two kernels.
+            if abs(fa - area) > 0.01 * max(area, fa) + 1e-4:
                 continue
             d = math.hypot(fc[0] - c[0], fc[1] - c[1])
-            if d <= 0.02 * math.sqrt(max(area, fa)) + 1e-4 and (best_d is None or d < best_d):
+            if d <= 0.02 * math.sqrt(max(area, fa)) + 1e-3 and (best_d is None or d < best_d):
                 best, best_d = f.get("index"), d
         if best is None:
             return None
         used.add((prof.get("sketch"), best))
         out.append(best)
     return out
+
+
+def exact_spline(c, frame_2d=True):
+    """(degree, 2D control points) when Fusion's NURBS is one SolidCraft draws exactly: degree 3 or
+    5, clamped uniform knots, every weight 1, open, within the sketch plane. Else None."""
+    n = c.get("nurbs") or {}
+    deg, cps, knots = n.get("degree"), n.get("control_points") or [], n.get("knots") or []
+    if deg not in (3, 5) or n.get("periodic") or c.get("closed") or len(cps) < deg + 1:
+        return None
+    ws = n.get("weights")
+    if isinstance(ws, list) and any(abs(w - 1.0) > 1e-9 for w in ws):
+        return None
+    if len(knots) != len(cps) + deg + 1:
+        return None
+    lo, hi = knots[0], knots[-1]
+    if hi - lo <= 0:
+        return None
+    k = [(x - lo) / (hi - lo) for x in knots]
+    if any(abs(k[i]) > 1e-9 or abs(k[-1 - i] - 1.0) > 1e-9 for i in range(deg + 1)):
+        return None
+    inner, spans = k[deg + 1 : len(k) - deg - 1], len(cps) - deg
+    if any(abs(inner[i] - (i + 1) / spans) > 1e-6 for i in range(len(inner))):
+        return None
+    pts = []
+    for q in cps:
+        if len(q) > 2 and abs(q[2]) > 1e-6:
+            return None  # off the sketch plane
+        pts.append([q[0], q[1]])
+    return deg, pts
+
+
+SLIVER_MM2 = 1e-3  # a profile smaller than this is a drawing artefact, not a region
 
 
 def profiles_param(step, ctx):
@@ -478,11 +522,24 @@ def profiles_param(step, ctx):
     missing = {w for w in wanted if w and w not in ctx["sketches"]}
     if missing:
         raise Skip("needs sketch {}, which was not translated".format(", ".join(sorted(missing))))
+    # A sliver between two curves that almost meet (VentilMotor: 0.0002 mm2 where a spline ends)
+    # is a region to Fusion, which may make a body of it. SolidCraft finds it when the curves are
+    # the same (exact splines), and then it is named like any other. When it cannot be found
+    # again, it is left out rather than failing the feature; the step check judges the result.
+    kept = [
+        p for p in profs if not (isinstance(p.get("area_mm2"), (int, float)) and p["area_mm2"] < SLIVER_MM2)
+    ]
     if len(wanted) == 1:
         ctx["use_sketch"] = (ctx.get("sc_sketch") or {}).get(next(iter(wanted)))
         idx = match_profiles(profs, ctx)
         if idx:
             return idx
+        if kept and len(kept) < len(profs):
+            idx = match_profiles(kept, ctx)
+            if idx:
+                return idx
+    if kept and len(kept) < len(profs):
+        profs = kept
     pts = [{"point": q} for q in (profile_point(p, ctx) for p in profs) if q]
     return pts or "all"
 

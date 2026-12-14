@@ -168,6 +168,15 @@ Which designs are read:
   is left out when the rebuild without it pairs with Fusion's bodies; built anyway, every later step compared
   against the wrong body.
 - Canvas (a reference image) and Snapshot (a saved position) are carried: they hold no geometry.
+- Splines whose NURBS is a clamped uniform B-spline of degree 3 or 5 with unit weights become SolidCraft control
+  point splines of that degree with Fusion's own control points, the exact curve instead of a fit through samples
+  (36 splines in the corpus). Profiles are then found again exactly: VentilMotor 9 -> 12 of 13 steps.
+- Profile matching takes slivers (0.0002 mm2 regions Fusion makes bodies of) with a small absolute tolerance; a
+  sliver that cannot be found again is left out rather than failing the feature.
+- A placement step after which Fusion's bodies all pair with the rebuild's but some rebuilt bodies are left over
+  (a linked component taken away again) removes those bodies, instead of carrying them to a later frozen state.
+- Split face along the curves of one sketch (`solid.split_face` with `sketch`, `loops` when Fusion does not extend
+  the tool): Gridfinity fully translated.
 - Linked components (schema 29): ExtractTimeline writes, for each linked placement, the design it comes from
   (`link`: lineage id, hub/project/folder path, the version used). The translator translates linked designs first
   and inserts them with `component.insert_design` at Fusion's placement (`occurrence.move` with the matrix, cm

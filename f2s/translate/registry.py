@@ -18,6 +18,7 @@ from f2s.translate.patterns import emit_circ_pattern, emit_rect_pattern
 from f2s.translate.primitives import emit_box, emit_cylinder, emit_sphere
 from f2s.translate.revolve import emit_revolve
 from f2s.translate.sketch import emit_sketch
+from f2s.translate.splitface import emit_split_face
 from f2s.translate.structure import emit_carried, emit_occurrence, emit_state_step, emit_untyped
 from f2s.translate.sweep import emit_sweep
 
@@ -41,6 +42,7 @@ HANDLERS = {
     "ScaleFeature": emit_scale,
     "MirrorFeature": emit_mirror,
     "SplitBodyFeature": emit_split,
+    "SplitFaceFeature": emit_split_face,
     "CopyPasteBody": emit_copy_body,
     "RectangularPatternFeature": emit_rect_pattern,
     "CircularPatternFeature": emit_circ_pattern,

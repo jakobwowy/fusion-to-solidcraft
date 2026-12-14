@@ -17,6 +17,37 @@ def _tangent_param(es):
     return None
 
 
+def _grouped(sets, size_of):
+    """Edge sets as the commands that build them: [(set, size, points)].
+
+    Fusion builds all sets of one feature in a single operation. Here each command is its own
+    operation, so an edge that two sets share (two picked faces meeting at it) is gone after
+    the first, and the second meets only the corner its chamfer left ("is where 2 edges meet").
+    Such an edge stays with the first set. Sets with the same settings become one command,
+    which also keeps their corners in one blend as in Fusion.
+    """
+    seen, out, by_key = set(), [], {}
+    for es in sets:
+        size = size_of(es)
+        if not size:
+            continue
+        pts = []
+        for q in es.points:
+            k = tuple(round(v, 6) for v in q)
+            if k not in seen:
+                seen.add(k)
+                pts.append(q)
+        if not pts:
+            continue
+        key = (size, es.size2, es.angle, _tangent_param(es))
+        if key in by_key:
+            by_key[key][2].extend(pts)
+        else:
+            by_key[key] = (es, size, pts)
+            out.append(by_key[key])
+    return out
+
+
 def _only_body(step, ctx):
     """The rebuild's name of the one body a feature works on, or None.
 
@@ -41,11 +72,8 @@ def emit_fillet(step, out, ctx):
     if not sets:
         raise Skip("no edge geometry captured ({} edges referenced)".format(step.get("edge_count", "?")))
     made = 0
-    for es in sets:
-        size = es.size or expr(step.get("radius"))
-        if not size:
-            continue
-        params = {"edges": es.points, "radius": size}
+    for es, size, pts in _grouped(sets, lambda es: es.size or expr(step.get("radius"))):
+        params = {"edges": pts, "radius": size}
         if _only_body(step, ctx):
             params["body"] = _only_body(step, ctx)
         if _tangent_param(es) is not None:
@@ -62,11 +90,9 @@ def emit_chamfer(step, out, ctx):
     if not sets:
         raise Skip("no edge geometry captured ({} edges referenced)".format(step.get("edge_count", "?")))
     made = 0
-    for es in sets:
-        size = es.size or expr(step.get("distance")) or expr(step.get("radius"))
-        if not size:
-            continue
-        params = {"edges": es.points, "distance": size}
+    size_of = lambda es: es.size or expr(step.get("distance")) or expr(step.get("radius"))  # noqa: E731
+    for es, size, pts in _grouped(sets, size_of):
+        params = {"edges": pts, "distance": size}
         # Two distances, or a distance and an angle. Which face counts as the first is not
         # recorded; SolidCraft takes the one facing up most, and the lockstep check says
         # whether that was Fusion's.

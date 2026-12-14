@@ -8,7 +8,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 from f2s.model.records import EdgeSet, edge_sets  # noqa: E402
-from f2s.translate.edges import _tangent_param  # noqa: E402
+from f2s.translate.edges import _grouped, _tangent_param  # noqa: E402
 
 
 def chamfer_step(sets, reflected=None):
@@ -74,6 +74,32 @@ class TangentChain(unittest.TestCase):
 
     def test_off_for_whole_faces(self):
         self.assertFalse(_tangent_param(EdgeSet(points=[], tangent_chain=True, from_faces=1)))
+
+
+class Grouping(unittest.TestCase):
+    @staticmethod
+    def es(points, size="1 mm", from_faces=1):
+        return EdgeSet(
+            points=points, size=size, size2=None, angle=None, tangent_chain=False, from_faces=from_faces
+        )
+
+    def test_shared_edge_stays_with_the_first_set(self):
+        a = self.es([[0, 0, 0], [1, 0, 0]])
+        b = self.es([[1, 0, 0], [2, 0, 0]], size="1.00 mm")
+        got = _grouped([a, b], lambda e: e.size)
+        self.assertEqual([g[2] for g in got], [[[0, 0, 0], [1, 0, 0]], [[2, 0, 0]]])
+
+    def test_same_settings_become_one_command(self):
+        a = self.es([[0, 0, 0]])
+        b = self.es([[5, 0, 0]])
+        got = _grouped([a, b], lambda e: e.size)
+        self.assertEqual(len(got), 1)
+        self.assertEqual(got[0][2], [[0, 0, 0], [5, 0, 0]])
+
+    def test_set_with_nothing_left_is_dropped(self):
+        a = self.es([[0, 0, 0]])
+        b = self.es([[0, 0, 0]], size="2 mm")
+        self.assertEqual(len(_grouped([a, b], lambda e: e.size)), 1)
 
 
 if __name__ == "__main__":

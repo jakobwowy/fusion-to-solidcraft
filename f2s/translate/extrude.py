@@ -68,6 +68,10 @@ def _emit_extrude_one(step, out, ctx):
         params.update({"profiles": profiles_param(step, ctx), "operation": op_of(step)})
     if ctx.get("use_sketch"):
         params["sketch"] = ctx.pop("use_sketch")
+    if "profiles" in params and params.get("operation") in ("join", "cut", "intersect"):
+        tg = _targets(step, ctx)
+        if tg:
+            params["targets"] = tg
     if "profiles" in params and params.get("profiles") is None:
         del params["profiles"]
     so = _start_offset(step, ctx, "profiles" in params)
@@ -163,3 +167,24 @@ def _target_point(step, ctx, to):
         if q and abs(offset_along(q, frame["origin"], frame_normal(frame))) > 1e-6:
             return q
     return to
+
+
+def _targets(step, ctx):
+    """The rebuild's names of the bodies Fusion's join, cut or intersect worked on, or None.
+
+    Without targets SolidCraft takes every body the tool touches; Fusion takes the bodies
+    chosen in the feature. A lid joined beside the body it rests on was merged into both.
+    Only when every recorded body has exactly one counterpart, else the engine decides.
+    """
+    x = step.get("x") or {}
+    bs = x.get("bodies") or []
+    if not bs or x.get("body_count") != len(bs):
+        return None
+    fusion = ctx.get("fusion_bodies") or []
+    names, groups, out = ctx.get("names") or {}, ctx.get("groups") or {}, []
+    for b in bs:
+        n = b.get("name")
+        if sum(1 for f in fusion if f.get("name") == n) != 1 or n in groups or not names.get(n):
+            return None
+        out.append(names[n])
+    return out if len(set(out)) == len(out) else None

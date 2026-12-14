@@ -174,6 +174,72 @@ def finish_structure(cmds, ctx, cli):
     return report
 
 
+SMOOTH_EDGE = re.compile(r"the edge at \(([-\d.]+), ([-\d.]+), ([-\d.]+)\) is smooth")
+
+
+def _drop_smooth_edge(cmds, mark, err):
+    """The commands without the edge the engine called smooth, or None.
+
+    Fusion's whole-face picks list every edge of the face, also those where it runs on
+    tangentially into its neighbour; Fusion passes over them, SolidCraft refuses the call.
+    """
+    m = SMOOTH_EDGE.search(str(err))
+    if not m:
+        return None
+    at = [float(v) for v in m.groups()]
+    out, dropped = [], False
+    for c in cmds[mark:]:
+        edges = (c.get("params") or {}).get("edges") or []
+        keep = [e for e in edges if max(abs(e[k] - at[k]) for k in range(3)) > 2e-3]
+        if c["command"] in ("solid.fillet", "solid.chamfer") and len(keep) < len(edges):
+            dropped = True
+            if keep:
+                out.append({"command": c["command"], "params": dict(c["params"], edges=keep)})
+            continue
+        out.append(c)
+    return out if dropped else None
+
+
+def _retry_edges(cli, cmds, mark, built, err, rec):
+    """Retry a fillet or chamfer the engine refused. -> (bodies, error)
+
+    First without the edges it calls smooth (up to 8), then one edge per command: SolidCraft
+    blends all edges of one call together and can give up joining their ends ("the fillet is
+    larger than the faces beside its edges allow") where the same edges one after the other
+    build what Fusion had. The commands are replaced only when a retry builds; the lockstep
+    comparison that follows still decides whether the result is Fusion's.
+    """
+    mine, first = cmds[mark:], err
+    smooth = 0
+    while err and smooth < 8:
+        fewer = _drop_smooth_edge(cmds[:mark] + mine, mark, err)
+        if fewer is None or not fewer:
+            break
+        smooth += 1
+        mine = fewer
+        built, err = lockstep(cli, cmds[:mark] + mine)
+    if err:
+        split = []
+        for c in mine:
+            edges = (c.get("params") or {}).get("edges") or []
+            if c["command"] not in ("solid.fillet", "solid.chamfer") or len(edges) < 2:
+                split.append(c)
+                continue
+            split.extend({"command": c["command"], "params": dict(c["params"], edges=[e])} for e in edges)
+        if len(split) == len(mine):
+            return built, first
+        built, err = lockstep(cli, cmds[:mark] + split)
+        if err:
+            return built, first
+        mine = split
+        rec["edges_one_by_one"] = True
+    cmds[mark:] = mine
+    rec.update(commands=len(mine), refused_together=str(first)[:200])
+    if smooth:
+        rec["smooth_edges_dropped"] = smooth
+    return built, None
+
+
 def translate(doc, with_constraints=False, cli=None):
     """Timeline document -> (command script, coverage report)."""
     # before the renaming below, which leaves `final_bodies` as they are
@@ -312,6 +378,8 @@ def translate(doc, with_constraints=False, cli=None):
         # the script as a whole still builds.
         if cli and rec.get("status") == "translated" and len(cmds) > mark:
             built, err = lockstep(cli, cmds)
+            if err and kind in ("FilletFeature", "ChamferFeature"):
+                built, err = _retry_edges(cli, cmds, mark, built, err, rec)
             if err:
                 del cmds[mark:]
                 rec.update(status="build-failed", reason=err)

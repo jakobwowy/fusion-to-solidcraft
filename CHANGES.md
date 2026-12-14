@@ -140,6 +140,13 @@ Which designs are read:
   a point of the target face from Fusion's extent record is used instead.
 - Unitless parameters are created with `unit: ""`. Left out, SolidCraft took a count as a length, and
   `42 * count * 1 mm` became an area it refused, with every feature naming the parameter failing after it.
+- Edge sets of one fillet or chamfer: an edge two sets share (two picked faces meeting at it) stays with the first
+  set, and sets with the same settings become one command. Each command is its own operation here, so the shared
+  edge was gone when the second set came ("is where 2 edges meet").
+- A fillet or chamfer the engine refuses is retried in the lockstep: without the edges it calls smooth (Fusion's
+  whole-face picks include edges where the face runs on tangentially, and Fusion passes over them), then one edge per
+  command, where SolidCraft could not join the ends of several edges in one blend. The report notes
+  `smooth_edges_dropped`, `edges_one_by_one` and the original refusal; the lockstep comparison still decides.
 
 ## Documentation
 

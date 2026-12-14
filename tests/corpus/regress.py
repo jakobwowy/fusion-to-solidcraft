@@ -1,0 +1,150 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""Regression check over a local corpus of real timelines.
+
+The corpus is design data and never enters this repository: point the runner at a folder of
+.timeline.json files (and their state files) on your own machine.
+
+    python3 tests/corpus/regress.py run CORPUS OUT [--jobs 4]
+        translate every timeline under CORPUS into OUT (--all --full --verify)
+
+    python3 tests/corpus/regress.py diff BASE NEW [--names]
+        compare two runs: command scripts must be identical, coverage must not get worse
+
+`diff` exits 0 when every script is identical, 1 when scripts differ but no design got worse,
+2 when a design got worse (fewer steps translated, fewer lockstep matches, final bodies that no
+longer match Fusion) or went missing. A pure restructuring must end with 0. Without --names, designs are listed by number only,
+so the output can go into an issue or pull request.
+"""
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(HERE))
+TRANSLATOR = os.path.join(ROOT, "timeline_to_solidcraft.py")
+
+NOT_SCRIPTS = (".coverage.json", ".timeline.json")
+NOT_SCRIPT_NAMES = {"rebuild-report.json", "state-wanted.json", "run-meta.json"}
+
+
+def run(args):
+    os.makedirs(args.out, exist_ok=True)
+    cmd = [
+        sys.executable,
+        TRANSLATOR,
+        args.corpus,
+        "--all",
+        "--full",
+        "--verify",
+        "--outdir",
+        args.out,
+        "--jobs",
+        str(args.jobs),
+    ]
+    print(" ".join(cmd))
+    return subprocess.call(cmd)
+
+
+def _files(root):
+    """{relative path: absolute path} of every script and coverage file of a run."""
+    scripts, cover = {}, {}
+    for d, _, names in os.walk(root):
+        for n in names:
+            rel = os.path.relpath(os.path.join(d, n), root)
+            if n.endswith(".coverage.json"):
+                cover[rel[: -len(".coverage.json")]] = os.path.join(d, n)
+            elif (
+                n.endswith(".json")
+                and not n.endswith(NOT_SCRIPTS)
+                and n not in NOT_SCRIPT_NAMES
+            ):
+                scripts[rel[: -len(".json")]] = os.path.join(d, n)
+    return scripts, cover
+
+
+def _load(path):
+    with open(path, encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def _summary(cov):
+    steps = cov.get("steps") or []
+    return {
+        "translated": cov.get("steps_translated", 0),
+        "lockstep_ok": cov.get("lockstep_ok", 0),
+        # Grades need --against (an export tree); the final match needs only the timeline.
+        "final_match": bool(cov.get("final_bodies_match")),
+        "status": [(s.get("index"), s.get("status")) for s in steps],
+    }
+
+
+def _worse(a, b):
+    """Reasons why run b is worse than run a for one design."""
+    why = []
+    if b["translated"] < a["translated"]:
+        why.append("translated {} -> {}".format(a["translated"], b["translated"]))
+    if b["lockstep_ok"] < a["lockstep_ok"]:
+        why.append(
+            "lockstep matches {} -> {}".format(a["lockstep_ok"], b["lockstep_ok"])
+        )
+    if a["final_match"] and not b["final_match"]:
+        why.append("final bodies no longer match Fusion")
+    return why
+
+
+def diff(args):
+    sa, ca = _files(args.base)
+    sb, cb = _files(args.new)
+    keys = sorted(set(sa) | set(sb) | set(ca) | set(cb))
+    label = {k: (k if args.names else f"design {i + 1}") for i, k in enumerate(keys)}
+    changed, worse, better, missing = [], [], [], []
+    for k in keys:
+        if k in sa and k not in sb or k in ca and k not in cb:
+            missing.append(k)
+            continue
+        if k in sa and _load(sa[k]) != _load(sb[k]):
+            changed.append(k)
+        if k in ca:
+            a, b = _summary(_load(ca[k])), _summary(_load(cb[k]))
+            w = _worse(a, b)
+            if w:
+                worse.append((k, w))
+            elif _worse(b, a):
+                better.append((k, _worse(b, a)))
+    print(
+        f"designs: {len(keys)}  scripts changed: {len(changed)}  worse: {len(worse)}  better: {len(better)}  missing: {len(missing)}"
+    )
+    for k in changed:
+        print(f"  script changed: {label[k]}")
+    for k, w in better:
+        print("  better: {}: {}".format(label[k], "; ".join(w)))
+    for k, w in worse:
+        print("  WORSE: {}: {}".format(label[k], "; ".join(w)))
+    for k in missing:
+        print(f"  MISSING: {label[k]}")
+    if worse or missing:
+        return 2
+    return 1 if changed else 0
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Regression check over a local corpus of real timelines.")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    r = sub.add_parser("run")
+    r.add_argument("corpus")
+    r.add_argument("out")
+    r.add_argument("--jobs", type=int, default=4)
+    d = sub.add_parser("diff")
+    d.add_argument("base")
+    d.add_argument("new")
+    d.add_argument("--names", action="store_true")
+    args = ap.parse_args()
+    return run(args) if args.cmd == "run" else diff(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

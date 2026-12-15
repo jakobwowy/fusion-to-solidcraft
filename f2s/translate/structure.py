@@ -6,6 +6,51 @@ import os
 from f2s import config
 from f2s.errors import Skip
 
+_IDENTITY = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+
+def _box_key(b):
+    bb = b.get("bbox_mm") or [[0, 0, 0], [0, 0, 0]]
+    return (
+        b.get("name"),
+        b.get("component"),
+        tuple(round(v, 3) for q in bb for v in q),
+        round(b.get("volume_mm3") or 0.0, 1),
+    )
+
+
+def _instance_copies(after, before, comp, ctx):
+    """Another placement of a component this design already built (TopPlate's
+    LangLochEinsatzNegative:2..5, ParallelAnschlag's FixierRing (1)).
+
+    Fusion pastes the new placement where the first one is, so each body it brings is the twin
+    of one already there: same name, component, extent and volume. The joint after it moves the
+    placement to its own spot. Such a step is a copy of those bodies in place. -> the rebuilt
+    names to copy (one list per new body), or None when a new body has no twin (then it has no recipe here).
+    """
+    import collections
+
+    have = collections.Counter(_box_key(b) for b in before)
+    new = collections.Counter(_box_key(b) for b in after)
+    extra = new - have
+    if sum(extra.values()) != len(after) - len(before) or not extra:
+        return None
+    from f2s.translate.context import rebuilt_of
+
+    out = []
+    for key, n in extra.items():
+        if key[1] != comp:
+            return None
+        src = [i for i, b in enumerate(before) if _box_key(b) == key]
+        if not src:
+            return None
+        try:
+            got = rebuilt_of(src[0], before, ctx)
+        except Skip:
+            return None
+        out.extend([got] * n)
+    return out
+
 
 def emit_occurrence(step, out, ctx):
     """Crosslink 2026-11-15 (evening): a component placed in the design.
@@ -27,6 +72,18 @@ def emit_occurrence(step, out, ctx):
     after, before = step.get("bodies_after"), ctx.get("fusion_bodies") or []
     if isinstance(after, list):
         solid = [b for b in after if b.get("solid") is not False]
+        if len(solid) > len(before) and not step.get("referenced"):
+            copies = _instance_copies(solid, before, comp, ctx)
+            if copies:
+                for group in copies:  # one copy per new body: a list may not name a body twice
+                    out.append(
+                        {
+                            "command": "solid.move",
+                            "params": {"bodies": group, "copy": True, "matrix": _IDENTITY},
+                        }
+                    )
+                ctx.setdefault("components", set()).add(comp)
+                return {"component": comp, "instance_of": comp, "bodies_copied": len(copies)}
         if len(solid) != len(before):
             raise Skip(
                 "component arrives with {} bodies and no recipe for them{}".format(

@@ -228,6 +228,16 @@ Which designs are read:
   A refusal from the long-lived session is no longer final: the fresh build decides (AbsaugungKugelVentil Fase5 was
   refused by the session and builds fresh, 0.0014 % from Fusion's volume). Corpus on 0.64: 348 translated (347 on
   0.44.1), one build failure instead of two (Makita's Kombinieren2 now builds), 34 of 35 final bodies match.
+- MFT-CNC run (57 designs with Fusion's step states): the profile cache followed the Fusion sketch name, so where
+  several components each have a "Skizze1" every later one was compared with the first one's regions and the extrude
+  fell back to points that picked the same region twice; it now follows the translated sketch. A further placement of
+  a component already built (`:2`, `:3`, pasted where the first one is) becomes a copy of its twin bodies, and a joint
+  finds the bodies of the placement it moved by their position in the last pairing, not by name (five bodies called
+  LanglochNegativ in TopPlate). JointOrigin is carried like a construction plane; CutPasteBody needs no command when
+  Fusion's bodies keep shape and place (all ten cases). A linked design that was not converted in the same run is
+  reported as such (`linked-missing`) instead of "not supported". MFT-CNC: 81 % -> 86 % of steps translated, frozen
+  150 -> 121; 19 designs better, none worse. Still open: features inside a component placed away from the origin are
+  recorded in the component's own coordinates and land in the wrong place (75 steps in 6 designs).
 
 ## Documentation
 

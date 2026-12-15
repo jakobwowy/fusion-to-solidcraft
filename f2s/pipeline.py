@@ -125,7 +125,7 @@ def finish_structure(cmds, ctx, cli):
     gone = {b for c in cmds if c["command"] == "solid.remove" for b in c["params"].get("bodies") or []}
     renames = [
         (names[n], n)
-        for n in sorted(count)
+        for n in sorted(n for n in count if n)
         if count[n] == 1
         and n in names
         and n not in groups

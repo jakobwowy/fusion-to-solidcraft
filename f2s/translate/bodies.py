@@ -212,3 +212,25 @@ def emit_copy_body(step, out, ctx):
         }
     )
     return {"bodies": names}
+
+
+def emit_cut_paste(step, out, ctx):
+    """Cut and paste of a body into another component. The body keeps its shape and place;
+    only its component changes, and the end of the script puts every body into the component
+    Fusion has it in. So no command, as long as Fusion's bodies are the same before and after
+    (all ten cases in the MFT-CNC designs)."""
+    import collections
+
+    after = step.get("bodies_after")
+    if not isinstance(after, list):
+        raise Skip("cut and paste without recorded bodies")
+
+    def key(b):
+        bb = b.get("bbox_mm") or [[0, 0, 0], [0, 0, 0]]
+        return (tuple(round(v, 3) for q in bb for v in q), round(b.get("volume_mm3") or 0.0, 1))
+
+    before = ctx.get("fusion_bodies") or []
+    solid = [b for b in after if b.get("solid") is not False]
+    if collections.Counter(map(key, solid)) != collections.Counter(map(key, before)):
+        raise Skip("cut and paste changes the bodies, not only their component")
+    return {"component_change": True}

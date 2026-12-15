@@ -394,9 +394,14 @@ def target_profiles(name, ctx):
     Cached per sketch; None when no CLI is at hand or the sketch does not build alone.
     """
     cache = ctx.setdefault("target_profiles", {})
-    if name in cache:
-        return cache[name]
-    cache[name] = None
+    # Keyed by the translated sketch, not the Fusion name: every component of an assembly may
+    # have its own "Skizze1", and the maps above always hold the latest one. Keyed by name, the
+    # first Skizze1's regions answered for all later ones (ParallelAnschlag: 21 extrudes fell
+    # back to points, which picked the same region twice).
+    key = (name, (ctx.get("sc_sketch") or {}).get(name), len((ctx.get("sketch_cmds") or {}).get(name) or ()))
+    if key in cache:
+        return cache[key]
+    cache[key] = None
     cli, cmds = ctx.get("cli"), (ctx.get("sketch_cmds") or {}).get(name)
     if not cli or not cmds:
         return None
@@ -419,15 +424,15 @@ def target_profiles(name, ctx):
         res = res.get("results", res) if isinstance(res, dict) else res
         last = res[-1]
         last = last.get("result", last) if isinstance(last, dict) else last
-        cache[name] = last.get("profiles")
+        cache[key] = last.get("profiles")
     except Exception:
-        cache[name] = None
+        cache[key] = None
     finally:
         try:
             os.remove(tmp)
         except OSError:
             pass
-    return cache[name]
+    return cache[key]
 
 
 def match_profiles(profs, ctx):

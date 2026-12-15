@@ -13,7 +13,7 @@ to Fusion's new placement directly.
 """
 
 from f2s.errors import Skip
-from f2s.translate.context import sc_bodies
+from f2s.translate.context import rebuilt_of
 
 JOINT_KINDS = ("Joint", "AsBuiltJoint", "RigidGroup", "MotionLink")
 
@@ -89,14 +89,18 @@ def emit_joint(step, out, ctx):
         # 15 Dec (KugelVentil Starr 2): a component can have placements inside and outside the
         # moved one (EndstückMännlich), and a body names its component, not its placement. So of
         # those bodies only the ones whose place Fusion shows changed are moved.
-        names = [
-            b.get("name")
-            for b in fusion
+        idx = [
+            i
+            for i, b in enumerate(fusion)
             if b.get("component") in comps and b.get("solid") is not False and _moved(b, after_boxes)
         ]
-        if not names:
+        if not idx:
             continue  # a placement without solid bodies: nothing to move here
-        bodies = [sb for n in names for sb in sc_bodies(n, ctx)]
+        bodies = []
+        for i in idx:
+            for sb in rebuilt_of(i, fusion, ctx):
+                if sb not in bodies:
+                    bodies.append(sb)
         m = motion(before, after)
         flat = [round(v, 12) for row in m for v in row]
         out.append({"command": "solid.move", "params": {"bodies": bodies, "matrix": flat}})

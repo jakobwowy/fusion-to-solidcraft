@@ -40,6 +40,19 @@ def sc_bodies(name, ctx):
     return (ctx.get("groups") or {}).get(name) or [first]
 
 
+def rebuilt_of(i, fusion, ctx):
+    """The rebuilt bodies of the i-th Fusion body of `fusion` (the bodies before this step).
+
+    By position rather than name where the last pairing allows: every placement of one
+    component has bodies of the same names (TopPlate: five LanglochNegativ), and by name they
+    all stand for the one paired last."""
+    names = ctx.get("names")
+    pairs = getattr(names, "pairs", None)
+    if pairs is not None and len(pairs) == len(fusion) and pairs[i]:
+        return list(pairs[i])
+    return sc_bodies(fusion[i].get("name"), ctx)
+
+
 def _new_or_join(step, ctx):
     """Did this step add a body, or grow/cut an existing one? Fusion's primitives do not say."""
     before = ctx.get("fusion_bodies") or []

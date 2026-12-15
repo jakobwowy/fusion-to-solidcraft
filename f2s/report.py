@@ -54,6 +54,11 @@ _RULES = [
         "Fusion did not give enough data about it",
     ),
     (
+        "linked-missing",
+        re.compile(r"no recipe for them \(linked design\)|linked design that is not inserted"),
+        "a linked design that was not converted in this run; convert it too and the assembly links it",
+    ),
+    (
         "not-supported",
         re.compile(
             r"no mapping|not supported|not translated yet|not a sketch profile|selection holds|no recipe|needs sketch|linked design|cannot",
@@ -70,6 +75,7 @@ CATEGORY_TITLE = {
     "differs": "Built, but different from Fusion",
     "not-supported": "Not supported by the converter yet",
     "no-data": "Missing data from Fusion",
+    "linked-missing": "Linked design not converted in this run",
     "suppressed": "Suppressed in Fusion",
     "other": "Other",
 }

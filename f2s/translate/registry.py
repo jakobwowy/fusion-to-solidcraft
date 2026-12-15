@@ -4,6 +4,7 @@
 from f2s.translate.bodies import (
     emit_combine,
     emit_copy_body,
+    emit_cut_paste,
     emit_mirror,
     emit_move,
     emit_remove,
@@ -45,6 +46,7 @@ HANDLERS = {
     "SplitBodyFeature": emit_split,
     "SplitFaceFeature": emit_split_face,
     "CopyPasteBody": emit_copy_body,
+    "CutPasteBody": emit_cut_paste,
     "RectangularPatternFeature": emit_rect_pattern,
     "CircularPatternFeature": emit_circ_pattern,
     "SphereFeature": emit_sphere,
@@ -59,4 +61,6 @@ HANDLERS = {
     # no geometry: a reference image, a saved position of the assembly
     "Canvas": emit_carried,
     "Snapshot": emit_carried,
+    # a named point for joints; the joints themselves replay the recorded placements
+    "JointOrigin": emit_carried,
 }

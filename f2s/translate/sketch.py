@@ -64,6 +64,35 @@ def _ellipse_axis_from_lines(c, curves):
     return fixed
 
 
+def component_placement(comp, ctx):
+    """Rows (3x4, mm) of where `comp` is placed, when it is placed once and not at the origin;
+    else None (the root, a component at the origin, or several placements of it)."""
+    if not comp:
+        return None
+    mats = {
+        tuple(round(v, 9) for v in m)
+        for c, m in (ctx.get("placements") or {}).values()
+        if c == comp and isinstance(m, list) and len(m) == 16
+    }
+    if len(mats) != 1:
+        return None
+    m = list(next(iter(mats)))
+    rows = [m[0:3] + [m[3] * 10.0], m[4:7] + [m[7] * 10.0], m[8:11] + [m[11] * 10.0]]
+    ident = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]]
+    if all(abs(a - b) < 1e-9 for r, q in zip(rows, ident) for a, b in zip(r, q)):
+        return None
+    return rows
+
+
+def _placed_frame(frame, rows):
+    def turn(v):
+        return [round(sum(rows[i][k] * v[k] for k in range(3)), 12) for i in range(3)]
+
+    o = frame["origin"]
+    origin = [round(sum(rows[i][k] * o[k] for k in range(3)) + rows[i][3], 9) for i in range(3)]
+    return dict(frame, origin=origin, x_dir=turn(frame["x_dir"]), y_dir=turn(frame["y_dir"]))
+
+
 def emit_sketch(step, out, ctx):
     sk = step.get("sketch") or {}
     plane = (sk.get("plane") or {}).get("name")
@@ -82,6 +111,13 @@ def emit_sketch(step, out, ctx):
             raise Skip(
                 "sketch is on {} and carries no usable coordinate frame".format(plane or "an unnamed plane")
             )
+
+    placed = component_placement(step.get("parent_component"), ctx)
+    if placed:
+        # 15 Dec (TopPlate): Fusion records a sketch inside a component in that component's own
+        # coordinates; the rebuild works in the design's. With the component placed once, the
+        # sketch plane goes where the placement puts it (the 2D curves stay as they are).
+        spec = _placed_frame(spec if isinstance(spec, dict) else PLANE_FRAMES[spec], placed)
 
     first_cmd = len(out)
     ctx.setdefault("sketch_recs", {})[sk.get("name")] = sk

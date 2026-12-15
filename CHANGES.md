@@ -259,6 +259,10 @@ Which designs are read:
   in `inside`) go along when the motion puts them exactly onto one of Fusion's new boxes. That box test applies only
   to bodies no moved component owns, and a body moves with one motion per step (MagnetConnection's USB board and its
   holder move almost alike). Small batch: two designs better, none worse.
+- MFT-CNC-TopPlate (58 -> 74 of 79, frozen 17 -> 3): Fusion records a sketch inside a component in that component's
+  own coordinates. When the component is placed once and not at the origin, the sketch plane is put where the
+  placement takes it (`component_placement`); the 2D curves and profile picks stay as they are. Components placed
+  several times (SchubladenschrankHochEinReihig) are not covered yet.
 
 ## Documentation
 

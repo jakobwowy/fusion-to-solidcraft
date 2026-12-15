@@ -112,6 +112,11 @@ def open_steps(cov):
             continue
         raw = raw_reason(s)
         cat, text = classify(raw)
+        if cat == "differs":
+            # the step check before freezing says how far apart the two results were
+            why = ((s.get("lockstep_before_freeze") or {}).get("why") or [None])[0]
+            if why:
+                raw = f"{raw}: {why}"
         out.append(
             {
                 "index": s.get("index"),
@@ -163,7 +168,7 @@ def design_report(cov):
         for s in major:
             why = s["explanation"] or s["raw"]
             if s["explanation"] and s["raw"]:
-                why += " (SolidCraft: “{}”)".format(s["raw"])
+                why += " (details: “{}”)".format(s["raw"])
             lines.append(
                 "| {} | {} | {} | {} | {} |".format(
                     s["index"], _cell(s["name"]), _cell(s["entity"]), _cell(s["outcome"]), _cell(why)
@@ -179,7 +184,12 @@ def design_report(cov):
         for s in minor:
             lines.append(
                 "- step {} {} ({}): {}".format(
-                    s["index"], s["name"], s["entity"], s["explanation"] or s["raw"]
+                    s["index"],
+                    s["name"],
+                    s["entity"],
+                    "changes nothing in Fusion"
+                    if s["status"] == "no-effect"
+                    else s["explanation"] or s["raw"],
                 )
             )
     return "\n".join(lines) + "\n"

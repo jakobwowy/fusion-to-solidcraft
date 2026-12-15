@@ -254,6 +254,11 @@ Which designs are read:
   of name and box, not by name (two placements both hold a Links#); when one joint moves several placements of the
   same component, each body goes with the motion that puts its box onto one of Fusion's new boxes, not with all of
   them. Still open: features inside a component placed several times are built by Fusion in every placement at once.
+- MFT-CNC_CNC-Steuerung (final bodies now match, 53 of 57): a joint or Snapshot that moves a linked design brought in
+  as Fusion's geometry moves its bodies instead of giving up; bodies of components inside a linked design (not listed
+  in `inside`) go along when the motion puts them exactly onto one of Fusion's new boxes. That box test applies only
+  to bodies no moved component owns, and a body moves with one motion per step (MagnetConnection's USB board and its
+  holder move almost alike). Small batch: two designs better, none worse.
 
 ## Documentation
 

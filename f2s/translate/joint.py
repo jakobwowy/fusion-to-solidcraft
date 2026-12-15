@@ -67,17 +67,31 @@ def _stayed(fusion, after):
     return out
 
 
-def _claims(moved, fusion, stayed, after):
+def _fits(body, m, after):
+    """How far the motion m puts this body's box from the nearest new box of its name (mm)."""
+    from f2s.translate.structure import _moved_box
+
+    if not body.get("bbox_mm"):
+        return float("inf")
+    q = _moved_box(body["bbox_mm"], m)
+    best = float("inf")
+    for a in after:
+        if a.get("name") == body.get("name") and a.get("bbox_mm"):
+            best = min(best, max(abs(u - v) for qa, qb in zip(q, a["bbox_mm"]) for u, v in zip(qa, qb)))
+    return best
+
+
+def _claims(moved, fusion, stayed, after, linked):
     """{body index: the one move it belongs to} for bodies several moves of the step could take.
 
     SchubladenschrankHochEinReihig's Starr 3 moves three placements of one component at once;
     each moved body went along with all three motions. A body belongs to the motion that puts
     its old box onto one of Fusion's new boxes of its name."""
-    from f2s.translate.structure import _moved_box
-
     want = {}
     for n, mv in enumerate(moved):
-        if mv.get("linked") or not (isinstance(mv.get("before"), list) and isinstance(mv.get("after"), list)):
+        if linked.get(mv.get("full_path")) or not (
+            isinstance(mv.get("before"), list) and isinstance(mv.get("after"), list)
+        ):
             continue
         comps = {mv.get("component")} | set(mv.get("inside") or [])
         for i, b in enumerate(fusion):
@@ -89,14 +103,9 @@ def _claims(moved, fusion, stayed, after):
             continue
         best, best_d = None, None
         for n in ns:
-            m = motion(moved[n]["before"], moved[n]["after"])
-            q = _moved_box(fusion[i]["bbox_mm"], m)
-            for a in after:
-                if a.get("name") != fusion[i].get("name") or not a.get("bbox_mm"):
-                    continue
-                d = max(abs(u - v) for qa, qb in zip(q, a["bbox_mm"]) for u, v in zip(qa, qb))
-                if best_d is None or d < best_d:
-                    best, best_d = n, d
+            d = _fits(fusion[i], motion(moved[n]["before"], moved[n]["after"]), after)
+            if best_d is None or d < best_d:
+                best, best_d = n, d
         if best is not None and best_d < 1e-2:
             out[i] = best
     return out
@@ -111,7 +120,13 @@ def emit_joint(step, out, ctx):
     fusion = ctx.get("fusion_bodies") or []
     stayed = _stayed(fusion, step.get("bodies_after"))
     linked = ctx.get("linked_placements") or {}
-    claims = _claims(moved, fusion, stayed, step.get("bodies_after") or [])
+    claims = _claims(moved, fusion, stayed, step.get("bodies_after") or [], linked)
+    # bodies of a component one of the moves names; the box test below is only for the rest
+    owned = set()
+    for mv in moved:
+        comps = {mv.get("component")} | set(mv.get("inside") or [])
+        owned |= {i for i, b in enumerate(fusion) if b.get("component") in comps}
+    taken = set()  # a body moves with one motion only
     done = 0
     for n_mv, mv in enumerate(moved):
         before, after = mv.get("before"), mv.get("after")
@@ -119,10 +134,8 @@ def emit_joint(step, out, ctx):
             isinstance(before, list) and len(before) == 16 and isinstance(after, list) and len(after) == 16
         ):
             raise Skip("a moved placement has no matrix")
-        if mv.get("linked"):
-            occ = linked.get(mv.get("full_path"))
-            if not occ:
-                raise Skip("joint moves a linked design that is not inserted as a placement")
+        occ = linked.get(mv.get("full_path")) if mv.get("linked") else None
+        if occ:
             rows = [r for r in _mat(after)[:3]]
             out.append(
                 {
@@ -136,14 +149,22 @@ def emit_joint(step, out, ctx):
         # 15 Dec (KugelVentil Starr 2): a component can have placements inside and outside the
         # moved one (EndstückMännlich), and a body names its component, not its placement. So of
         # those bodies only the ones whose place Fusion shows changed are moved.
+        m = motion(before, after)
         idx = [
             i
             for i, b in enumerate(fusion)
-            if b.get("component") in comps
-            and b.get("solid") is not False
+            if b.get("solid") is not False
             and i not in stayed
             and claims.get(i, n_mv) == n_mv
+            # a body of a component inside a linked design is not listed in `inside` (CNC-Steuerung's
+            # BTT boards): it goes along when the motion puts it onto one of Fusion's new boxes
+            and i not in taken
+            and (
+                b.get("component") in comps
+                or (i not in owned and _fits(b, m, step.get("bodies_after") or []) < 1e-2)
+            )
         ]
+        taken |= set(idx)
         if not idx:
             continue  # a placement without solid bodies: nothing to move here
         bodies = []
@@ -151,7 +172,6 @@ def emit_joint(step, out, ctx):
             for sb in rebuilt_of(i, fusion, ctx):
                 if sb not in bodies:
                     bodies.append(sb)
-        m = motion(before, after)
         flat = [round(v, 12) for row in m for v in row]
         out.append({"command": "solid.move", "params": {"bodies": bodies, "matrix": flat}})
         done += 1

@@ -218,3 +218,28 @@ def emit_offset_faces(step, out, ctx):
         raise Skip("no offset distance expression")
     out.append({"command": "solid.offset_face", "params": {"faces": pts, "distance": d}})
     return {"faces": len(pts)}
+
+
+def emit_delete_faces(step, out, ctx):
+    """Delete faces (face.delete, the gap healed by the faces around, as Fusion's Delete Face).
+
+    15 Dec: the extractor records each deleted face with a point on it (x.faces) where the
+    step's own face list is empty once the faces are gone. Points inside a placed component are
+    in its coordinates and are moved to where the component sits.
+    """
+    from f2s.translate.sketch import component_placement
+
+    faces = [f for f in (step.get("x") or {}).get("faces") or [] if isinstance(f, dict)]
+    pts = [f.get("point") for f in faces]
+    if not pts or not all(isinstance(p, list) and len(p) == 3 for p in pts):
+        pts = step.get("face_points") or []
+    if not pts:
+        raise Skip("no face geometry captured ({} faces referenced)".format(step.get("face_count", "?")))
+    rows = component_placement(step.get("parent_component"), ctx)
+    if rows:
+        pts = [[round(sum(rows[i][k] * p[k] for k in range(3)) + rows[i][3], 9) for i in range(3)] for p in pts]
+    params = {"faces": pts, "heal": True}
+    if step.get("name"):
+        params["name"] = step["name"]
+    out.append({"command": "face.delete", "params": params})
+    return {"faces": len(pts)}

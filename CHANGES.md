@@ -276,6 +276,12 @@ Which designs are read:
   states of the shared beginning (`PrefixRunner`); each attachment is still checked on its own (checking all together
   first failed in 6 of 6 designs, one of them always changed the bodies). X-Belt-Tensioner: with the same 150 s budget 14 sketches tried
   instead of 9, 11 attached instead of 7. `--no-face-attach` leaves the pass out for quick runs.
+- Delete Face (`DeleteFaceFeature`, 16 Dec) becomes `face.delete` with the gap healed, from the points the extractor
+  records on the deleted faces. SolidCraft deletes no part of a surface that an imported body has split into several
+  faces ("would lose its boundary"); the report lists that as a kernel limit (DrillGuideDogHole100: 1 of 8 builds).
+- Features suppressed in Fusion (16 Dec) are translated and then suppressed with `timeline.suppress`, so turning one
+  back on works in SolidCraft as in Fusion. The step is kept only when the bodies after it are those before it, and
+  its translation leaves nothing behind for the later steps. Small corpus: all 21 such steps, by unique feature names (the ids a session gives are not those of a build from nothing).
 
 ## Documentation
 

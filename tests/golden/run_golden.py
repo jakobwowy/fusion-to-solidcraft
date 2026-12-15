@@ -203,7 +203,8 @@ def case_parametric_rebuild():
 
 
 def case_negative_controls():
-    """A feature with no mapping and a suppressed one must both be reported, not absorbed."""
+    """A feature with no mapping must be reported, not absorbed; a suppressed one is translated
+    and suppressed (16 Dec), so it must not change the volume."""
     W, H = 30.0, 20.0
     doc = design(
         "NegativeControls",
@@ -237,7 +238,7 @@ def case_negative_controls():
             },
         ],
     )
-    return doc, W * H * 10.0, 2  # only sketch+extrude should translate
+    return doc, W * H * 10.0, 3  # sketch, extrude and the suppressed fillet; not the loft
 
 
 def case_constrained_sketch():
@@ -587,7 +588,7 @@ def case_marker_after_suppressed():
         ],
     )
     doc["marker_position"] = 4  # saved with Extrude2 and everything after it rolled back
-    return doc, S * S * T, 6
+    return doc, S * S * T, 7  # the suppressed fillet is translated too (16 Dec), suppressed
 
 
 def case_two_distance_chamfer():

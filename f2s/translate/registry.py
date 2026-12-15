@@ -11,7 +11,14 @@ from f2s.translate.bodies import (
     emit_scale,
     emit_split,
 )
-from f2s.translate.edges import emit_chamfer, emit_draft, emit_fillet, emit_offset_faces, emit_shell
+from f2s.translate.edges import (
+    emit_chamfer,
+    emit_delete_faces,
+    emit_draft,
+    emit_fillet,
+    emit_offset_faces,
+    emit_shell,
+)
 from f2s.translate.extrude import emit_extrude
 from f2s.translate.holes import emit_hole
 from f2s.translate.joint import JOINT_KINDS, emit_joint, emit_snapshot
@@ -35,6 +42,7 @@ HANDLERS = {
     "LoftFeature": emit_loft,
     "SweepFeature": emit_sweep,
     "OffsetFacesFeature": emit_offset_faces,
+    "DeleteFaceFeature": emit_delete_faces,
     "BoxFeature": emit_box,
     "CylinderFeature": emit_cylinder,
     "MoveFeature": emit_move,

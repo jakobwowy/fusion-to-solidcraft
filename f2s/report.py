@@ -23,6 +23,11 @@ OUTCOME = {
 _RULES = [
     (
         "kernel-limit",
+        re.compile(r"would lose its boundary"),
+        "SolidCraft deletes no part of a surface split into several faces; Fusion deletes and heals it",
+    ),
+    (
+        "kernel-limit",
         re.compile(
             r"larger than the faces beside its edges allow|no distance tried builds|narrows to a point"
         ),

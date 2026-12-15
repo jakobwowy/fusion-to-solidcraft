@@ -27,6 +27,77 @@ from f2s.verify.match import _without_lost, explain_mismatch, match_bodies
 from f2s.verify.session import PrefixRunner, _cli_json, drop_checkpoints, end_session
 
 
+def _same_bodies(a, b):
+    """Do two measurements hold the same bodies (names, volumes)?"""
+    def sig(bodies):
+        return sorted((x.get("name"), round(x.get("volume_mm3") or 0.0, 3)) for x in bodies or [])
+
+    return sig(a) == sig(b)
+
+
+def _emit_suppressed(step, kind, cmds, ctx, cli):
+    """15 Dec: a feature suppressed in Fusion goes into the rebuild too, suppressed as there,
+    so turning it back on works in SolidCraft as in Fusion (21 of the 105 open steps of the
+    small corpus). It is translated as usual, built, and its new features are suppressed
+    (timeline.suppress by id); the bodies must then be those before it, Fusion's state does
+    not change either. The translation may not leave anything in ctx: later steps go on from
+    the model without it. -> number of commands added, or 0 (left out as before)
+    """
+    import copy
+
+    handler = HANDLERS.get(kind)
+    if not cli or handler is None or (step.get("state_step") or {}).get("mesh_base"):
+        return 0
+    mark = len(cmds)
+    saved = {k: copy.deepcopy(v) for k, v in ctx.items() if k != "out"}
+
+    def undo():
+        del cmds[mark:]
+        ctx.clear()
+        ctx.update(saved)
+        ctx["out"] = cmds
+        return 0
+
+    try:
+        ctx["out"] = cmds
+        handler(step, cmds, ctx)
+    except Exception:
+        return undo()
+    if len(cmds) == mark:
+        return undo()
+    # by name, not by id: the ids a session gives are not those of a build from nothing
+    # (X-Belt-Tensioner: "no feature `136`" in the final build). Each feature command gets a
+    # name of its own; one that takes no name leaves the step out.
+    feats = [c for c in cmds[mark:] if not c["command"].startswith("sketch.")]
+    for k, c in enumerate(feats):
+        c["params"] = dict(c.get("params") or {})
+        c["params"].setdefault(
+            "name", "{} (suppressed in Fusion, step {}{})".format(
+                step.get("name") or kind, step.get("index"), f", {k + 1}" if len(feats) > 1 else ""
+            )
+        )
+    before, err = lockstep(cli, cmds[:mark])
+    tl0 = len(lockstep_timeline.get(threading.get_ident()) or [])
+    if err:
+        return undo()
+    _b, err = lockstep(cli, cmds)
+    tl = lockstep_timeline.get(threading.get_ident()) or []
+    names = [t.get("name") for t in tl[tl0:]]
+    count = collections.Counter(t.get("name") for t in tl)
+    if err or not names or any(not n or count[n] != 1 for n in names):
+        return undo()
+    cmds.append({"command": "timeline.suppress", "params": {"features": names, "suppressed": True}})
+    after, err = lockstep(cli, cmds)
+    if err or not _same_bodies(before, after):
+        return undo()
+    n = len(cmds) - mark
+    ctx.clear()
+    ctx.update(saved)
+    ctx["out"] = cmds
+    ctx["sc_tl_len"] = len(lockstep_timeline.get(threading.get_ident()) or [])
+    return n
+
+
 def _created_component_ids(cli, cmds):
     """The ids SolidCraft gives the components the script creates. -> {name: id}; a name
     created twice is left out (its id would be a guess)."""
@@ -378,7 +449,11 @@ def translate(doc, with_constraints=False, cli=None):
         rec = {"index": step.get("index"), "name": step.get("name"), "entity": kind}
 
         if step.get("suppressed"):
-            rec.update(status="skipped", reason="suppressed in Fusion")
+            got = _emit_suppressed(step, kind, cmds, ctx, cli)
+            if got:
+                rec.update(status="translated", suppressed_in_fusion=True, commands=got)
+            else:
+                rec.update(status="skipped", reason="suppressed in Fusion")
             steps.append(rec)
             # cmd_end must hold one entry per timeline step: the saved marker is looked up in
             # it by step number, and a skipped step left out shifted it (or ran past its end).

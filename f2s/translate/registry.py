@@ -13,6 +13,7 @@ from f2s.translate.bodies import (
 from f2s.translate.edges import emit_chamfer, emit_draft, emit_fillet, emit_offset_faces, emit_shell
 from f2s.translate.extrude import emit_extrude
 from f2s.translate.holes import emit_hole
+from f2s.translate.joint import JOINT_KINDS, emit_joint
 from f2s.translate.loft import emit_loft
 from f2s.translate.patterns import emit_circ_pattern, emit_rect_pattern
 from f2s.translate.primitives import emit_box, emit_cylinder, emit_sphere
@@ -49,6 +50,7 @@ HANDLERS = {
     "SphereFeature": emit_sphere,
     "Feature": emit_untyped,
     "Occurrence": emit_occurrence,
+    **dict.fromkeys(JOINT_KINDS, emit_joint),
     "BaseFeature": emit_state_step,
     "DeriveFeature": emit_state_step,
     "ConstructionPlane": emit_carried,

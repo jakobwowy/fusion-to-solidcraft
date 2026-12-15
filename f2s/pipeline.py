@@ -294,7 +294,13 @@ def translate(doc, with_constraints=False, cli=None):
     cmds = []
     steps = []
     cmd_end = []  # len(cmds) after each step
-    ctx = {"sketches": set(), "constraints": with_constraints, "cli": cli, "src_dir": doc.get("_dir")}
+    ctx = {
+        "sketches": set(),
+        "constraints": with_constraints,
+        "cli": cli,
+        "src_dir": doc.get("_dir"),
+        "schema": doc.get("schema"),
+    }
     vol_offset[threading.get_ident()] = {}
     import_lost[threading.get_ident()] = []
 

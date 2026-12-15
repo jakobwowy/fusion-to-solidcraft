@@ -28,7 +28,7 @@ SKETCH_GEOMETRY = True   # curve-by-curve sketch contents (the bulk of the outpu
 
 # Bumped whenever the captured shape changes, so re-running upgrades older files in place
 # instead of skipping them -- a resumable run should not also mean a stale one.
-SCHEMA = 29   # 29 = 28 with the design each linked placement comes from (`link`: id, path, version) # 28 = 27 with fillet and chamfer sets that hold whole faces recorded as the faces' edges (from_faces), and each set's isTangentChain # 27 = 26 with before-step inputs resumed on the next visit (inputs_pending) # 26 = 25 plus mesh bases (a design whose mesh steps come first and real modelling after is read from the step after its last mesh step on; that state is its starting body) # 25 = 24 made affordable for big assemblies (linked designs read and hidden as a whole, per-step times, linked body lists written once) # 24 = 23 with body lists for big assemblies (linked bodies read once, cap 6000) # 23 = 22 with its test's fixes (feature results read rolled back again, mesh STL written directly) # Crosslink 2026-11-15: 17-21 add `x` (feature inputs/results), per-step bodies, spline shapes, sketch texts; 22 adds frozen states, mesh files, parent components
+SCHEMA = 30   # 30 = 29 with the placements each step moved (`occurrences_moved`: before, after, what moves along) # 29 = 28 with the design each linked placement comes from (`link`: id, path, version) # 28 = 27 with fillet and chamfer sets that hold whole faces recorded as the faces' edges (from_faces), and each set's isTangentChain # 27 = 26 with before-step inputs resumed on the next visit (inputs_pending) # 26 = 25 plus mesh bases (a design whose mesh steps come first and real modelling after is read from the step after its last mesh step on; that state is its starting body) # 25 = 24 made affordable for big assemblies (linked designs read and hidden as a whole, per-step times, linked body lists written once) # 24 = 23 with body lists for big assemblies (linked bodies read once, cap 6000) # 23 = 22 with its test's fixes (feature results read rolled back again, mesh STL written directly) # Crosslink 2026-11-15: 17-21 add `x` (feature inputs/results), per-step bodies, spline shapes, sketch texts; 22 adds frozen states, mesh files, parent components
 
 # Crosslink 2026-11-15 (schema 22): steps whose result the rebuild could not reproduce. The
 # translator writes this list after a run ({"<path under OUT_DIR without suffix>": [step, ...]});
@@ -682,6 +682,7 @@ def profile_picks(prof):
 # step that was already recorded.
 X_CAP = 60        # entities described per collection
 X_BODY_CAP = 6000  # bodies listed per step (schema 24: was 200, which left 19 assemblies without lists)
+PLACE_CAP = 3000   # schema 30: placements whose positions are read at every step
 X_NAME_CAP = 200   # body names written into one state record
 # Never read these. Substrings: they recompute, mutate, or walk the whole model.
 X_SKIP = ("delete", "save", "compute", "update", "parent", "nativeObject", "createForAssembly",
@@ -1239,6 +1240,9 @@ def _capped(v):
     return False
 
 
+JOINT_KINDS = ("Joint", "AsBuiltJoint", "RigidGroup", "MotionLink")
+
+
 def still_current(seen):
     """True when a file needs no new read for this SCHEMA (Crosslink 2026-11-22).
 
@@ -1250,6 +1254,7 @@ def still_current(seen):
       27      before-step inputs that the old wall-clock budget cut off (inputs_lost)
       28      fillet and chamfer sets that hold whole faces (designs with either feature)
       29      the design a linked placement comes from (designs with a linked occurrence)
+      30      the placements a step moved (designs with joints)
     """
     schema = seen.get("schema", 0)
     if schema >= SCHEMA:
@@ -1273,6 +1278,8 @@ def still_current(seen):
         return False
     if schema < 29 and any(r.get("entity") == "Occurrence" and r.get("referenced")
                            for r in seen.get("timeline") or []):
+        return False
+    if schema < 30 and any(r.get("entity") in JOINT_KINDS for r in seen.get("timeline") or []):
         return False
     return True
 
@@ -1726,6 +1733,55 @@ def _linked_records(root, top):
         _LINKED_CACHE[path] = {"key": key, "records": recs, "comp_ids": ids, "comp_names": names}
         _LINKED_SETS.append(recs)
     return recs
+
+
+def places_now(design):
+    """Schema 30: where every placement of the model sits now. -> {full path: (matrix, component, linked)}
+
+    The matrix is the occurrence's placement in the model (transform2, row-major, cm), as it stands
+    with the marker where it is. Placements inside a linked design are not entered: they move with
+    their top placement. A joint moves placements without changing any body's shape, so the body
+    list alone cannot say how; this can.
+    """
+    out = {}
+    try:
+        own, tops = _own_and_tops(design.rootComponent)
+    except Exception:
+        return None
+    if len(own) + len(tops) > PLACE_CAP:
+        return None
+    for occ, linked in [(o, False) for o in own] + [(o, True) for o in tops]:
+        path = get(occ, "fullPathName")
+        if not isinstance(path, str):
+            continue
+        m = None
+        for attr in ("transform2", "transform"):
+            try:
+                m = tuple(round(v, 9) for v in getattr(occ, attr).asArray())
+                break
+            except Exception:
+                continue
+        if m is not None:
+            out[path] = (m, get(get(occ, "component"), "name"), linked)
+    return out
+
+
+def moved_places(before, after):
+    """Schema 30: the placements a step moved, top-most only (a moved placement carries what is in
+    it). Each: full_path, component, linked, before and after (row-major, cm), and `inside`: the
+    components of the placements within it, whose bodies move along."""
+    if not isinstance(before, dict) or not isinstance(after, dict):
+        return None
+    moved = [p for p, (m, _c, _l) in after.items()
+             if p in before and any(abs(a - b) > 1e-9 for a, b in zip(m, before[p][0]))]
+    top = [p for p in moved if not any(p.startswith(q + "+") for q in moved)]
+    out = []
+    for p in sorted(top):
+        m, comp, linked = after[p]
+        inside = sorted({after[q][1] for q in after if q.startswith(p + "+") and after[q][1]})
+        out.append({"full_path": p, "component": comp, "linked": linked,
+                    "before": list(before[p][0]), "after": list(m), "inside": inside})
+    return out
 
 
 def bodies_now(design):
@@ -3048,7 +3104,7 @@ def describe_design(design, data_file, parts):
             doc["states_wanted"] = len(wanted)
         _CHUNK.update(left=STATE_CHUNK, pending=0, new=0, reused=0)
         _INPUTS.update(s=0.0, new=0, reused=0)
-        prev = {"bodies": [], "meshes": []}   # as they stood after the step before
+        prev = {"bodies": [], "meshes": [], "places": {}}   # as they stood after the step before
         del _PENDING_EXTRA[:]
         _EXPORT_S["s"] = 0.0
         for i in range(tl.count):
@@ -3104,6 +3160,9 @@ def describe_design(design, data_file, parts):
                     except Exception:
                         pass
                     t["bodies"] = round(time.time() - t0, 2)
+                    t0 = time.time()
+                    out["places"] = places_now(design)
+                    t["places"] = round(time.time() - t0, 2)
                     t0 = time.time()
                     m = measure_from(out["bodies"]) if isinstance(out.get("bodies"), list) else None
                     out["m"] = m if m is not None else measure(design)
@@ -3184,12 +3243,18 @@ def describe_design(design, data_file, parts):
                         rec["meshes_after"] = len(r["meshes"])
                     prev["bodies"] = r.get("bodies") if isinstance(r.get("bodies"), list) else None
                     prev["meshes"] = r.get("meshes") or []
+                    # Schema 30: the placements this step moved (a joint, a move of a component)
+                    mv = moved_places(prev.get("places"), r.get("places"))
+                    if mv:
+                        rec["occurrences_moved"] = mv
+                    prev["places"] = r.get("places")
                     if "x" in r:
                         got_x = True
                         if r["x"]:
                             rec["x"] = r["x"]
                 else:
                     prev["bodies"] = None
+                    prev["places"] = None
                 if (mesh_base is not None and i < mesh_base and rec.get("entity") not in MESH_BASE_PASSIVE
                         and rec.get("entity") != "TimelineGroup"):
                     # schema 26: what this step made is in the mesh base state

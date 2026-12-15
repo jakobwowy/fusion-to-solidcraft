@@ -29,6 +29,8 @@
 *.json
 *.html
 *.csv
+*.report.md
+conversion-report.md
 
 # Renders and previews
 *.png

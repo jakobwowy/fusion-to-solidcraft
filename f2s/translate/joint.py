@@ -1,0 +1,104 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Joints: where Fusion put the placements, not the joint itself.
+
+A joint in Fusion moves a placement (and everything in it) until the two joint origins meet.
+Recomputing that from the joint's definition (origins, flip, angle, offset, which side is
+grounded, joints that build on each other) is easy to get wrong. Schema 30 records the result
+instead: each placement a step moved, before and after. The rebuild moves the same bodies by the
+same rigid motion; the step check then compares every body with Fusion's.
+
+What SolidCraft gets is the position, not a joint: changing the parts later does not drag the
+placement along. A linked design, inserted as a real placement (component.insert_design), is set
+to Fusion's new placement directly.
+"""
+
+from f2s.errors import Skip
+from f2s.translate.context import sc_bodies
+
+JOINT_KINDS = ("Joint", "AsBuiltJoint", "RigidGroup", "MotionLink")
+
+
+def _mat(m):
+    """Fusion's row-major 4x4 (translation in cm) -> rows in mm."""
+    return [
+        [m[0], m[1], m[2], m[3] * 10.0],
+        [m[4], m[5], m[6], m[7] * 10.0],
+        [m[8], m[9], m[10], m[11] * 10.0],
+        [0.0, 0.0, 0.0, 1.0],
+    ]
+
+
+def _rigid_inverse(a):
+    r = [[a[j][i] for j in range(3)] for i in range(3)]  # transpose of the rotation
+    t = [-sum(r[i][k] * a[k][3] for k in range(3)) for i in range(3)]
+    return [r[0] + [t[0]], r[1] + [t[1]], r[2] + [t[2]], [0.0, 0.0, 0.0, 1.0]]
+
+
+def _mul(a, b):
+    return [[sum(a[i][k] * b[k][j] for k in range(4)) for j in range(4)] for i in range(4)]
+
+
+def motion(before, after):
+    """The rigid motion that takes a placement from `before` to `after` (Fusion matrices), as
+    world rows in mm: world points of its bodies move by after * before^-1."""
+    return _mul(_mat(after), _rigid_inverse(_mat(before)))
+
+
+def _moved(body, after_boxes):
+    """Did Fusion's box of this body change with the step? Unknown counts as moved."""
+    a, b = body.get("bbox_mm"), after_boxes.get(body.get("name"))
+    if not a or not b:
+        return True
+    return any(abs(a[i][k] - b[i][k]) > 1e-3 for i in range(2) for k in range(3))
+
+
+def emit_joint(step, out, ctx):
+    moved = step.get("occurrences_moved")
+    if moved is None:
+        if (ctx.get("schema") or 0) < 30:
+            raise Skip("where the joint put the placements was not recorded (extract schema < 30)")
+        return {"moved": 0}  # nothing moved: the joint only holds what is already in place
+    fusion = ctx.get("fusion_bodies") or []
+    after_boxes = {
+        b.get("name"): b.get("bbox_mm")
+        for b in step.get("bodies_after") or []
+        if isinstance(b, dict) and b.get("name")
+    }
+    linked = ctx.get("linked_placements") or {}
+    done = 0
+    for mv in moved:
+        before, after = mv.get("before"), mv.get("after")
+        if not (
+            isinstance(before, list) and len(before) == 16 and isinstance(after, list) and len(after) == 16
+        ):
+            raise Skip("a moved placement has no matrix")
+        if mv.get("linked"):
+            occ = linked.get(mv.get("full_path"))
+            if not occ:
+                raise Skip("joint moves a linked design that is not inserted as a placement")
+            rows = [r for r in _mat(after)[:3]]
+            out.append(
+                {
+                    "command": "occurrence.move",
+                    "params": {"occurrence": occ, "to_matrix": rows, "move_grounded": True},
+                }
+            )
+            done += 1
+            continue
+        comps = {mv.get("component")} | set(mv.get("inside") or [])
+        # 15 Dec (KugelVentil Starr 2): a component can have placements inside and outside the
+        # moved one (EndstückMännlich), and a body names its component, not its placement. So of
+        # those bodies only the ones whose place Fusion shows changed are moved.
+        names = [
+            b.get("name")
+            for b in fusion
+            if b.get("component") in comps and b.get("solid") is not False and _moved(b, after_boxes)
+        ]
+        if not names:
+            continue  # a placement without solid bodies: nothing to move here
+        bodies = [sb for n in names for sb in sc_bodies(n, ctx)]
+        m = motion(before, after)
+        flat = [round(v, 12) for row in m for v in row]
+        out.append({"command": "solid.move", "params": {"bodies": bodies, "matrix": flat}})
+        done += 1
+    return {"moved": done}

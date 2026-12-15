@@ -40,7 +40,7 @@ real hub of 215 designs. Code comments marked `Crosslink <date>` belong to these
   the run with the folder named instead of a traceback, and a design or project is never skipped silently (it would
   be marked `gone_from_hub`).
 
-## ExtractTimeline (the JSON `SCHEMA`, 16 upstream, 29 now)
+## ExtractTimeline (the JSON `SCHEMA`, 16 upstream, 30 now)
 
 Reading more of each design:
 - Splines carry `nurbs` (control points, degree, knots, weights) and `samples`; sketch texts carry words, font,
@@ -205,6 +205,13 @@ Which designs are read:
   them; a face names its body bare, so where components share the name the body whose extent holds the face is
   taken. A join loft between faces of two bodies joins both, as Fusion does. Makita's Erhebung1 and KugelVentil's
   Erhebung1 and MirrorComponent1 are translated: corpus 348 -> 351 translated, frozen 21 -> 18.
+- Joints (schema 30): the extractor records, after every step, which placements moved (`occurrences_moved`: path,
+  component, placement before and after, the components inside it). A joint then becomes the same rigid motion of
+  the bodies that moved in Fusion (`solid.move` by after × before⁻¹), a linked design inserted as a placement is set
+  to its new placement (`occurrence.move`). Of the bodies in the moved placement only those whose box Fusion shows
+  changed are moved: a component can have placements inside and outside it (KugelVentil's EndstückMännlich). SolidCraft
+  gets the position, not a joint. An older extract says why the joint is not translated. KugelVentil's three rigid
+  joints are translated; corpus 351 -> 355 translated, frozen 18 -> 15.
 - A readable conversion report (`f2s/report.py`): `<design>.report.md` next to each script and
   `conversion-report.md` for a run. It lists every step that did not become a SolidCraft feature, what happened to it
   (Fusion's geometry taken over, left out, rebuild stops short) and why, sorted into causes: beyond what SolidCraft's

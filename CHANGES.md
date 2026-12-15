@@ -204,7 +204,7 @@ Which designs are read:
 - Loft sections that are a planar face of a body (`{face, body}`), read from the feature's inputs when the props lack
   them; a face names its body bare, so where components share the name the body whose extent holds the face is
   taken. A join loft between faces of two bodies joins both, as Fusion does. Makita's Erhebung1 and KugelVentil's
-  Erhebung1 and MirrorComponent1 are translated: corpus 350 -> 352 translated, frozen 21 -> 19.
+  Erhebung1 and MirrorComponent1 are translated: corpus 348 -> 351 translated, frozen 21 -> 18.
 - A readable conversion report (`f2s/report.py`): `<design>.report.md` next to each script and
   `conversion-report.md` for a run. It lists every step that did not become a SolidCraft feature, what happened to it
   (Fusion's geometry taken over, left out, rebuild stops short) and why, sorted into causes: beyond what SolidCraft's

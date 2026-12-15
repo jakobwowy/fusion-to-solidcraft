@@ -19,14 +19,43 @@ def _box_key(b):
     )
 
 
-def _instance_copies(after, before, comp, ctx):
-    """Another placement of a component this design already built (TopPlate's
-    LangLochEinsatzNegative:2..5, ParallelAnschlag's FixierRing (1)).
+def _moved_box(bb, m):
+    """The extent of box bb after the rigid motion m (3x4 rows, mm)."""
+    pts = [[bb[a][0], bb[b][1], bb[c][2]] for a in (0, 1) for b in (0, 1) for c in (0, 1)]
+    q = [[sum(m[r][k] * p[k] for k in range(3)) + m[r][3] for r in range(3)] for p in pts]
+    return [[min(v[k] for v in q) for k in range(3)], [max(v[k] for v in q) for k in range(3)]]
 
-    Fusion pastes the new placement where the first one is, so each body it brings is the twin
-    of one already there: same name, component, extent and volume. The joint after it moves the
-    placement to its own spot. Such a step is a copy of those bodies in place. -> the rebuilt
-    names to copy (one list per new body), or None when a new body has no twin (then it has no recipe here).
+
+def _instance_motions(step, comp, ctx):
+    """Rigid motions (rows, mm) from each known placement of `comp` to the one this step adds."""
+    from f2s.translate.joint import motion
+
+    places = ctx.get("placements") or {}
+    new = [
+        a
+        for a in step.get("occurrences_added") or []
+        if a.get("component") == comp and isinstance(a.get("after"), list) and len(a["after"]) == 16
+    ]
+    if len(new) != 1:
+        return []
+    out = []
+    for path, (c, m) in places.items():
+        if c == comp and path != new[0].get("full_path"):
+            out.append(motion(m, new[0]["after"]))
+    return out
+
+
+def _instance_copies(step, after, before, comp, ctx):
+    """Another placement of a component this design already built (TopPlate's
+    LangLochEinsatzNegative:2..5, ParallelAnschlag's FixierRing (1), VacuumPod's
+    BenchDogNegativ:2).
+
+    Each body the new placement brings is the twin of one already there: same name, component
+    and volume. Fusion pastes a placement where the first one is (a joint after it moves it), or
+    puts it at its own spot right away; then the twin is where the motion between the two
+    recorded placements takes it. The twins may belong to components inside the placement
+    (MFT-Table's GriffEinsatz): a placement copies what it holds.
+    -> [(rebuilt names, 16-value matrix)] one per new body, or None when a body has no twin.
     """
     import collections
 
@@ -37,18 +66,39 @@ def _instance_copies(after, before, comp, ctx):
         return None
     from f2s.translate.context import rebuilt_of
 
+    motions = None
     out = []
     for key, n in extra.items():
-        if key[1] != comp:
-            return None
         src = [i for i, b in enumerate(before) if _box_key(b) == key]
+        mat = _IDENTITY
+        if not src:
+            # not in place: a twin elsewhere that one of the placement motions brings here
+            if motions is None:
+                motions = _instance_motions(step, comp, ctx)
+            target = [list(key[2][0:3]), list(key[2][3:6])]
+            for m in motions:
+                hit = [
+                    i
+                    for i, b in enumerate(before)
+                    if (b.get("name"), b.get("component"), round(b.get("volume_mm3") or 0.0, 1))
+                    == (key[0], key[1], key[3])
+                    and b.get("bbox_mm")
+                    and all(
+                        abs(u - v) < 1e-2
+                        for qa, qb in zip(_moved_box(b["bbox_mm"], m), target)
+                        for u, v in zip(qa, qb)
+                    )
+                ]
+                if hit:
+                    src, mat = hit, [round(v, 12) for row in m for v in row]
+                    break
         if not src:
             return None
         try:
             got = rebuilt_of(src[0], before, ctx)
         except Skip:
             return None
-        out.extend([got] * n)
+        out.extend([(got, mat)] * n)
     return out
 
 
@@ -73,13 +123,13 @@ def emit_occurrence(step, out, ctx):
     if isinstance(after, list):
         solid = [b for b in after if b.get("solid") is not False]
         if len(solid) > len(before) and not step.get("referenced"):
-            copies = _instance_copies(solid, before, comp, ctx)
+            copies = _instance_copies(step, solid, before, comp, ctx)
             if copies:
-                for group in copies:  # one copy per new body: a list may not name a body twice
+                for group, mat in copies:  # one copy per new body: a list may not name a body twice
                     out.append(
                         {
                             "command": "solid.move",
-                            "params": {"bodies": group, "copy": True, "matrix": _IDENTITY},
+                            "params": {"bodies": group, "copy": True, "matrix": mat},
                         }
                     )
                 ctx.setdefault("components", set()).add(comp)
@@ -141,16 +191,17 @@ def _emit_linked(step, comp, out, ctx):
     path, kind = found
     full = step.get("full_path") or ""
     m = step.get("transform")
-    if not full or not (isinstance(m, list) and len(m) == 16):
-        # Schema 30: the placement as the step brought it in, from the model's own list
-        # (KugelVentil's M90S_ali:3 has neither path nor matrix in its timeline record)
-        added = [
-            a
-            for a in step.get("occurrences_added") or []
-            if a.get("linked") and a.get("component") == comp and isinstance(a.get("after"), list)
-        ]
-        if len(added) == 1:
-            full, m = added[0].get("full_path") or "", added[0]["after"]
+    # Schema 30: the placement as the step brought it in, from the model's own list. The
+    # timeline record's matrix is where the placement is at the END of the design (Absaugsystem's
+    # IGM-Zyklon: turned and 600 mm away, put there later by joints, which would then move it
+    # a second time); KugelVentil's M90S_ali:3 has neither path nor matrix in its record.
+    added = [
+        a
+        for a in step.get("occurrences_added") or []
+        if a.get("linked") and a.get("component") == comp and isinstance(a.get("after"), list)
+    ]
+    if len(added) == 1 and (not full or added[0].get("full_path") in (full, None, "")):
+        full, m = added[0].get("full_path") or full, added[0]["after"]
     if not full or "+" in full or not (isinstance(m, list) and len(m) == 16):
         # Fusion gave no place for it (a placement inside another component): not yet
         return None

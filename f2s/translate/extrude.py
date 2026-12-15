@@ -88,8 +88,11 @@ def _emit_extrude_one(step, out, ctx):
         params["taper"] = t
     if str(step.get("extent_type")) == "2" or step.get("is_symmetric") in (True, "True"):
         if through:
-            raise Skip("symmetric through-all extrude not translated")
-        params["direction"] = "symmetric"
+            # through all both ways: SolidCraft's Two Sides with the second side through all too
+            params.pop("direction", None)
+            params["through_all2"] = True
+        else:
+            params["direction"] = "symmetric"
     d2 = expr(step.get("distance_two"))
     if d2:
         params["distance2"] = d2
@@ -166,6 +169,16 @@ def _target_point(step, ctx, to):
     the target as the place the extrude starts. Fusion's own record of the face has another
     point on it; take that one when the flat point lies in the sketch plane.
     """
+    # 15 Dec (X-Belt-Tensioner Extrusion5): the flat point can also lie off the target face
+    # altogether (x = -6.4 for a face on the plane x = 7), and the extrude then ends nowhere.
+    # Fusion's record of the face names its plane: a point not on it is not the target.
+    for path in (("extentOne", "entity"), ("extentDefinition", "toEntity")):
+        face = (prop(step, *path) or {}).get("face") or {}
+        surf, q = face.get("surface") or {}, face.get("point")
+        if surf.get("type") == "Plane" and q and surf.get("origin") and surf.get("normal"):
+            if abs(offset_along(to, surf["origin"], surf["normal"])) > 1e-3:
+                return q
+            break
     sketches = {p.get("sketch") for p in step.get("profiles") or [] if p.get("sketch")}
     frame = (ctx.get("frames") or {}).get(next(iter(sketches))) if len(sketches) == 1 else None
     if not frame or abs(offset_along(to, frame["origin"], frame_normal(frame))) > 1e-6:

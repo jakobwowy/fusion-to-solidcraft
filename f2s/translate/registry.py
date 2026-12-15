@@ -14,7 +14,7 @@ from f2s.translate.bodies import (
 from f2s.translate.edges import emit_chamfer, emit_draft, emit_fillet, emit_offset_faces, emit_shell
 from f2s.translate.extrude import emit_extrude
 from f2s.translate.holes import emit_hole
-from f2s.translate.joint import JOINT_KINDS, emit_joint
+from f2s.translate.joint import JOINT_KINDS, emit_joint, emit_snapshot
 from f2s.translate.loft import emit_loft
 from f2s.translate.patterns import emit_circ_pattern, emit_rect_pattern
 from f2s.translate.primitives import emit_box, emit_cylinder, emit_sphere
@@ -58,9 +58,9 @@ HANDLERS = {
     "ConstructionPlane": emit_carried,
     "ConstructionAxis": emit_carried,
     "ConstructionPoint": emit_carried,
-    # no geometry: a reference image, a saved position of the assembly
+    # a reference image has no geometry; a saved position moves placements like a joint
     "Canvas": emit_carried,
-    "Snapshot": emit_carried,
+    "Snapshot": emit_snapshot,
     # a named point for joints; the joints themselves replay the recorded placements
     "JointOrigin": emit_carried,
 }

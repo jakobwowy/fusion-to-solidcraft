@@ -511,6 +511,11 @@ def translate(doc, with_constraints=False, cli=None):
                 # what the rebuilt step got wrong, before Fusion's state replaced it
                 if before_freeze and before_freeze is not rec.get("lockstep"):
                     rec["lockstep_before_freeze"] = before_freeze
+        # where each placement is now (schema 30), for later placements of the same component
+        places = ctx.setdefault("placements", {})
+        for a in (step.get("occurrences_added") or []) + (step.get("occurrences_moved") or []):
+            if a.get("full_path") and isinstance(a.get("after"), list) and len(a["after"]) == 16:
+                places[a["full_path"]] = (a.get("component"), a["after"])
         if isinstance(step.get("bodies_after"), list):
             ctx["fusion_bodies"] = _without_lost(
                 [b for b in step["bodies_after"] if b.get("solid") is not False]
@@ -576,12 +581,29 @@ def translate(doc, with_constraints=False, cli=None):
             ctx.get("built") is not None
             and ctx.get("fusion_bodies")
             and not (rolled and "features_kept" not in rolled)
-            and match_bodies(ctx["fusion_bodies"], ctx["built"])[1]
+            and (
+                match_bodies(ctx["fusion_bodies"], ctx["built"])[1]
+                # 15 Dec (X-Belt-Tensioner): a Snapshot as the last step was recorded with the
+                # assembly in its saved position, 20 mm off; the design itself ends where the
+                # rebuild does. Fusion's final bodies are the design's end state.
+                or _matches_final(doc, ctx["built"])
+            )
         ),
         "body_names_shared_across_components": shared_names,
         "steps": steps,
     }
     return {"commands": cmds}, report
+
+
+def _matches_final(doc, built):
+    """Do the rebuilt bodies pair up with Fusion's final bodies (the marker at the end)?"""
+    fb = doc.get("final_bodies")
+    if not isinstance(fb, list) or not fb:
+        return False
+    if doc.get("marker_position") is not None and doc.get("timeline_count") is not None:
+        if doc["marker_position"] < doc["timeline_count"] - 1:
+            return False
+    return match_bodies([b for b in fb if b.get("solid") is not False], built)[1]
 
 
 def _body_sig(cli, cmds):

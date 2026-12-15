@@ -106,3 +106,12 @@ def emit_joint(step, out, ctx):
         out.append({"command": "solid.move", "params": {"bodies": bodies, "matrix": flat}})
         done += 1
     return {"moved": done}
+
+
+def emit_snapshot(step, out, ctx):
+    """A saved position of the assembly. Passing it in the timeline moves the placements to
+    where it saved them (VacuumPod's Position1 lifts Oberteil by 25.5 mm), which the extractor
+    records like a joint's motion. Without a recorded motion it changes nothing."""
+    if not step.get("occurrences_moved"):
+        return {"carried": True}
+    return emit_joint(step, out, ctx)

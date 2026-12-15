@@ -238,6 +238,16 @@ Which designs are read:
   reported as such (`linked-missing`) instead of "not supported". MFT-CNC: 81 % -> 86 % of steps translated, frozen
   150 -> 121; 19 designs better, none worse. Still open: features inside a component placed away from the origin are
   recorded in the component's own coordinates and land in the wrong place (75 steps in 6 designs).
+- Small MFT-CNC designs (52, the big assemblies left for later): a "To object" extrude whose recorded point lies off
+  the target plane ends at Fusion's own point on that face (X-Belt-Tensioner Extrusion5); holes drill only the bodies
+  Fusion chose (`targets`); a Snapshot moves placements like a joint (VacuumPod's Position1 lifts Oberteil 25.5 mm);
+  a linked design is inserted where the step brought it in, not where it ends up (Absaugsystem's IGM-Zyklon); a
+  further placement put at its own spot right away becomes a copy moved by the motion between the two recorded
+  placements, its twins may sit in sub-components; a fillet or chamfer over several bodies becomes one command per
+  body; a symmetric through-all extrude is Two Sides through all; the final check also accepts Fusion's final bodies
+  (a closing Snapshot was recorded in its saved position). The report has its own sections for steps that change
+  nothing in Fusion and for mesh conversions. Small designs: 89 % -> 92 % of steps translated, frozen 89 -> 67, the
+  run takes 10 minutes.
 
 ## Documentation
 

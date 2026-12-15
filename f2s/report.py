@@ -54,6 +54,11 @@ _RULES = [
         "Fusion did not give enough data about it",
     ),
     (
+        "mesh-base",
+        re.compile(r"mesh base"),
+        "part of a mesh converted in Fusion; the model after it comes from Fusion",
+    ),
+    (
         "linked-missing",
         re.compile(r"no recipe for them \(linked design\)|linked design that is not inserted"),
         "a linked design that was not converted in this run; convert it too and the assembly links it",
@@ -76,6 +81,8 @@ CATEGORY_TITLE = {
     "not-supported": "Not supported by the converter yet",
     "no-data": "Missing data from Fusion",
     "linked-missing": "Linked design not converted in this run",
+    "mesh-base": "Mesh converted in Fusion",
+    "no-effect": "Changes nothing in Fusion (left out)",
     "suppressed": "Suppressed in Fusion",
     "other": "Other",
 }
@@ -119,6 +126,9 @@ def open_steps(cov):
             continue
         raw = raw_reason(s)
         cat, text = classify(raw)
+        if st == "no-effect":
+            # Fusion's own result does not change here, so leaving it out is the faithful rebuild
+            cat, text = "no-effect", "changes nothing in Fusion, so it is left out"
         if cat == "differs":
             # the step check before freezing says how far apart the two results were
             why = ((s.get("lockstep_before_freeze") or {}).get("why") or [None])[0]

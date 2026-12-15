@@ -67,18 +67,58 @@ def _only_body(step, ctx):
     return (ctx.get("names") or {}).get(name)
 
 
+def _per_body(step, ctx, pts):
+    """[(rebuilt body, points)] for a feature over several bodies, or None.
+
+    15 Dec (SchubladenModularSchrank Abrundung2): Fusion rounds edges of two touching bodies in
+    one feature, and a point where they meet lies on edges of both, which SolidCraft refuses
+    without a body. Each point goes to the body whose extent holds it; a point both hold goes
+    to both (Fusion's list names it once per body). Only when every body Fusion recorded has
+    one name of its own and one counterpart.
+    """
+    x = step.get("x") or {}
+    bs = x.get("bodies") or []
+    if (x.get("body_count") or 0) < 2 or len(bs) != x.get("body_count"):
+        return None
+    fusion, names, groups = ctx.get("fusion_bodies") or [], ctx.get("names") or {}, ctx.get("groups") or {}
+    boxes = []
+    for b in bs:
+        n, bb = b.get("name"), b.get("bbox_mm")
+        if not bb or n in groups or not names.get(n) or sum(1 for f in fusion if f.get("name") == n) != 1:
+            return None
+        boxes.append((names[n], bb))
+    if len({sc for sc, _ in boxes}) != len(boxes):
+        return None
+    out = {sc: [] for sc, _ in boxes}
+    for q in pts:
+        hit = [sc for sc, bb in boxes if all(bb[0][k] - 1e-3 <= q[k] <= bb[1][k] + 1e-3 for k in range(3))]
+        if not hit:
+            return None
+        for sc in hit:
+            out[sc].append(q)
+    return [(sc, p) for sc, p in out.items() if p]
+
+
+def _emit_edges(command, base, es, pts, step, ctx, out):
+    """One command for these edges, or one per body when they lie on several."""
+    only = _only_body(step, ctx)
+    split = None if only else _per_body(step, ctx, pts)
+    for body, p in split or [(only, pts)]:
+        params = dict(base, edges=p)
+        if body:
+            params["body"] = body
+        if _tangent_param(es) is not None:
+            params["tangent_chain"] = _tangent_param(es)
+        out.append({"command": command, "params": params})
+
+
 def emit_fillet(step, out, ctx):
     sets = edge_sets(step, ("radius",))
     if not sets:
         raise Skip("no edge geometry captured ({} edges referenced)".format(step.get("edge_count", "?")))
     made = 0
     for es, size, pts in _grouped(sets, lambda es: es.size or expr(step.get("radius"))):
-        params = {"edges": pts, "radius": size}
-        if _only_body(step, ctx):
-            params["body"] = _only_body(step, ctx)
-        if _tangent_param(es) is not None:
-            params["tangent_chain"] = _tangent_param(es)
-        out.append({"command": "solid.fillet", "params": params})
+        _emit_edges("solid.fillet", {"radius": size}, es, pts, step, ctx, out)
         made += 1
     if not made:
         raise Skip("no radius expression on any edge set")
@@ -92,7 +132,7 @@ def emit_chamfer(step, out, ctx):
     made = 0
     size_of = lambda es: es.size or expr(step.get("distance")) or expr(step.get("radius"))  # noqa: E731
     for es, size, pts in _grouped(sets, size_of):
-        params = {"edges": pts, "distance": size}
+        params = {"distance": size}
         # Two distances, or a distance and an angle. Which face counts as the first is not
         # recorded; SolidCraft takes the one facing up most, and the lockstep check says
         # whether that was Fusion's.
@@ -100,11 +140,7 @@ def emit_chamfer(step, out, ctx):
             params["distance2"] = es.size2
         elif es.angle:
             params["angle"] = es.angle
-        if _only_body(step, ctx):
-            params["body"] = _only_body(step, ctx)
-        if _tangent_param(es) is not None:
-            params["tangent_chain"] = _tangent_param(es)
-        out.append({"command": "solid.chamfer", "params": params})
+        _emit_edges("solid.chamfer", params, es, pts, step, ctx, out)
         made += 1
     if not made:
         raise Skip("no chamfer distance on any edge set")

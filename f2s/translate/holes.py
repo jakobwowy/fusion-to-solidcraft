@@ -159,6 +159,13 @@ def emit_hole(step, out, ctx):
         if params["type"] == "simple":
             params["type"] = "drilled"
         params["tip_angle"] = tip
+    # 15 Dec (X-Belt-Tensioner Bohrung5/6): Fusion drills the bodies chosen in the feature;
+    # without targets SolidCraft drills every body the hole meets, here an overlapping slider.
+    from f2s.translate.extrude import _targets
+
+    tg = _targets(step, ctx)
+    if tg:
+        params["targets"] = tg
     for i, pos in enumerate(positions):
         if ends:
             # Start where the hole enters the material and drill to where Fusion's stopped.

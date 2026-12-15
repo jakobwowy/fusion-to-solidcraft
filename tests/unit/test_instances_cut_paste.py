@@ -54,6 +54,31 @@ class Instances(unittest.TestCase):
         self.assertTrue(out[0]["params"]["copy"])
         self.assertEqual(out[0]["params"]["matrix"], I)
 
+    def test_placement_elsewhere_is_a_moved_copy(self):
+        neg = body("Körper1", "BenchDogNegativ", -60.0)
+        shifted = body("Körper1", "BenchDogNegativ", 40.0)  # 100 mm along x
+        ctx = {
+            "fusion_bodies": [neg],
+            "names": names({"Körper1": "Body3"}, [["Body3"]]),
+            "placements": {"BenchDogNegativ:1": ("BenchDogNegativ", I)},
+        }
+        step = {
+            "component": "BenchDogNegativ",
+            "referenced": False,
+            "bodies_after": [neg, shifted],
+            "occurrences_added": [
+                {
+                    "full_path": "BenchDogNegativ:2",
+                    "component": "BenchDogNegativ",
+                    "after": [1.0, 0, 0, 10.0, 0, 1.0, 0, 0, 0, 0, 1.0, 0, 0, 0, 0, 1.0],
+                }
+            ],
+        }
+        out = []
+        emit_occurrence(step, out, ctx)
+        self.assertEqual(out[0]["params"]["bodies"], ["Body3"])
+        self.assertAlmostEqual(out[0]["params"]["matrix"][3], 100.0)
+
     def test_new_body_without_twin_has_no_recipe(self):
         neg = body("LanglochNegativ", "LangLochEinsatzNegative", 0.0)
         ctx = {"fusion_bodies": [neg], "names": names({"LanglochNegativ": "Body2"}, [["Body2"]])}
@@ -110,6 +135,28 @@ class CutPaste(unittest.TestCase):
 
 
 class Registry(unittest.TestCase):
+    def test_snapshot_without_motion_is_carried(self):
+        self.assertEqual(HANDLERS["Snapshot"]({}, [], {"schema": 30}), {"carried": True})
+
+    def test_snapshot_moves_like_a_joint(self):
+        b = body("Oberteil", "Oberteil", 0.0)
+        ctx = {"schema": 30, "fusion_bodies": [b], "names": names({"Oberteil": "Body1"}, [["Body1"]])}
+        moved = dict(b, bbox_mm=[[0.0, 0.0, -25.0], [10.0, 10.0, -15.0]])
+        step = {
+            "bodies_after": [moved],
+            "occurrences_moved": [
+                {
+                    "full_path": "BenchDog:1+Oberteil:1",
+                    "component": "Oberteil",
+                    "before": I,
+                    "after": [1.0, 0, 0, 0, 0, 1.0, 0, 0, 0, 0, 1.0, -2.5, 0, 0, 0, 1.0],
+                }
+            ],
+        }
+        out = []
+        self.assertEqual(HANDLERS["Snapshot"](step, out, ctx), {"moved": 1})
+        self.assertEqual(out[0]["params"]["bodies"], ["Body1"])
+
     def test_joint_origin_is_carried(self):
         self.assertEqual(HANDLERS["JointOrigin"]({}, [], {}), {"carried": True})
 

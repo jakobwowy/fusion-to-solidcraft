@@ -56,7 +56,8 @@ _RULES = [
     (
         "not-supported",
         re.compile(
-            r"no mapping|not supported|selection holds|no recipe|needs sketch|linked design|cannot", re.I
+            r"no mapping|not supported|not translated yet|not a sketch profile|selection holds|no recipe|needs sketch|linked design|cannot",
+            re.I,
         ),
         "the converter does not handle this yet",
     ),

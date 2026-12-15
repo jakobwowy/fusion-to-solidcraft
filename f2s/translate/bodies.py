@@ -109,11 +109,55 @@ def emit_scale(step, out, ctx):
     return {"bodies": names}
 
 
+def _occurrence_items(v):
+    """The occurrences of a selection that holds nothing else, or None."""
+    items = (v or {}).get("items") if isinstance(v, dict) and v.get("_") == "list" else None
+    if not items or (v.get("count") or 0) > len(items):
+        return None
+    if all(isinstance(it, dict) and it.get("_") == "occurrence" for it in items):
+        return items
+    return None
+
+
+def _emit_mirror_component(step, occs, plane, out, ctx):
+    """Fusion's mirror of whole components: a mirrored copy of their bodies in a new component.
+
+    15 Dec (AbsaugungKugelVentil MirrorComponent1): Fusion makes "case(Mirror)" holding the mirror
+    image of each body of "case". Here the bodies are mirrored without combining and the new
+    component is created; finish_structure moves the copies into it by pairing, as for any body.
+    """
+    comps = {(it.get("full_path") or it.get("name") or "").split("+")[-1].rsplit(":", 1)[0] for it in occs}
+    before = ctx.get("fusion_bodies") or []
+    src = [b.get("name") for b in before if b.get("component") in comps and b.get("solid") is not False]
+    after = step.get("bodies_after") if isinstance(step.get("bodies_after"), list) else None
+    if not src or after is None:
+        raise Skip("mirrored component has no recorded bodies")
+    had = {(b.get("name"), b.get("component")) for b in before}
+    new = [b for b in after if (b.get("name"), b.get("component")) not in had and b.get("solid") is not False]
+    if len(new) != len(src):
+        # a component with sub-components, or bodies Fusion did not copy: not this simple case
+        raise Skip(f"component mirror makes {len(new)} bodies from {len(src)}")
+    out.append(
+        {
+            "command": "solid.mirror",
+            "params": {"bodies": [b for n in src for b in sc_bodies(n, ctx)], "plane": plane},
+        }
+    )
+    made = ctx.setdefault("components", set())
+    for comp in sorted({b.get("component") for b in new if b.get("component")} - made):
+        out.append({"command": "component.create", "params": {"name": comp, "activate": False}})
+        made.add(comp)
+    return {"bodies": src, "components_mirrored": sorted(comps)}
+
+
 def emit_mirror(step, out, ctx):
     x = _x(step)
     ins = x.get("inputs") or {}
-    names = _body_names(ins.get("inputEntities"))
     plane = _plane_of(ins.get("mirrorPlane")) or _plane_of(prop(step, "mirrorPlane"))
+    occs = _occurrence_items(ins.get("inputEntities"))
+    if occs and plane:
+        return _emit_mirror_component(step, occs, plane, out, ctx)
+    names = _body_names(ins.get("inputEntities"))
     if not names or not plane:
         raise Skip("mirror has no recorded bodies or plane")
     params = {"bodies": [b for n in names for b in sc_bodies(n, ctx)], "plane": plane}

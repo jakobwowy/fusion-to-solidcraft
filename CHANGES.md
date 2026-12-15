@@ -198,6 +198,13 @@ Which designs are read:
   change only the steps whose commands changed reach the engine. Each answer keeps the engine seconds it cost, and
   the face attachment budget is counted in those seconds, so it decides the same on a cache hit as live.
 - `--all` starts the biggest timelines first; the corpus runner defaults to 8 jobs.
+- Mirror of whole components (Fusion's MirrorComponent: an occurrence as the mirror's input): the component's bodies
+  are mirrored without combining and the new component (`case(Mirror)`) is created; the copies go into it at the end
+  like any paired body. Skipped when Fusion makes a different number of bodies (sub-components).
+- Loft sections that are a planar face of a body (`{face, body}`), read from the feature's inputs when the props lack
+  them; a face names its body bare, so where components share the name the body whose extent holds the face is
+  taken. A join loft between faces of two bodies joins both, as Fusion does. Makita's Erhebung1 and KugelVentil's
+  Erhebung1 and MirrorComponent1 are translated: corpus 350 -> 352 translated, frozen 21 -> 19.
 - A readable conversion report (`f2s/report.py`): `<design>.report.md` next to each script and
   `conversion-report.md` for a run. It lists every step that did not become a SolidCraft feature, what happened to it
   (Fusion's geometry taken over, left out, rebuild stops short) and why, sorted into causes: beyond what SolidCraft's

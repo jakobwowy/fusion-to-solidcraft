@@ -198,6 +198,12 @@ Which designs are read:
   change only the steps whose commands changed reach the engine. Each answer keeps the engine seconds it cost, and
   the face attachment budget is counted in those seconds, so it decides the same on a cache hit as live.
 - `--all` starts the biggest timelines first; the corpus runner defaults to 8 jobs.
+- SolidCraft 0.64: a Fusion body under 0.01 mm3 without a partner counts as a drawing artefact
+  (`ARTEFACT_BODY_MM3`, `names.artefacts`). VentilMotor's Körper3 (0.0064 mm3, extruded from a 0.0002 mm2 gap where a
+  spline almost meets a line) no longer exists in 0.64, which closes the gap, and every later step check failed on it.
+  A refusal from the long-lived session is no longer final: the fresh build decides (AbsaugungKugelVentil Fase5 was
+  refused by the session and builds fresh, 0.0014 % from Fusion's volume). Corpus on 0.64: 348 translated (347 on
+  0.44.1), one build failure instead of two (Makita's Kombinieren2 now builds), 34 of 35 final bodies match.
 
 ## Documentation
 

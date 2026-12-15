@@ -322,7 +322,7 @@ def end_session():
 
 
 def _lockstep_session(cli, cmds):
-    """-> (bodies, None), (None, error), or None when the session could not do it"""
+    """-> (bodies, None), or None when the session could not do it or refused (a fresh build decides)"""
     tid = threading.get_ident()
     try:
         s = lockstep_sessions.get(tid)
@@ -330,7 +330,14 @@ def _lockstep_session(cli, cmds):
             s = lockstep_sessions[tid] = Session(cli)
         bodies, tl, err = s.build(cmds)
         if err:
-            return None, err.splitlines()[0][:300] if err.strip() else "no output"
+            # 15 Dec: SolidCraft 0.64's session refuses some steps a fresh build makes
+            # (AbsaugungKugelVentil Fase5: after a refused fillet and the STEP import that
+            # replaced it, the session found the body failing the kernel's check; a fresh eval
+            # builds the chamfer, 0.0014 % from Fusion's volume). The session's word on a
+            # failure is therefore not final: the fresh build decides.
+            st = lockstep_stats.setdefault(tid, {})
+            st["session_refused"] = st.get("session_refused", 0) + 1
+            return None
         lockstep_timeline[tid] = tl
         return [b for b in bodies if b.get("measured_by") != "mesh"], None
     except Exception as e:

@@ -4,7 +4,7 @@
 import re
 import threading
 
-from f2s.config import BODY_VOLUME_FLOOR_MM3, IMPORT_VOLUME_TOL
+from f2s.config import ARTEFACT_BODY_MM3, BODY_VOLUME_FLOOR_MM3, IMPORT_VOLUME_TOL
 from f2s.state import import_lost, vol_offset
 from f2s.verify.session import _cli_json
 
@@ -16,6 +16,7 @@ class Names(dict):
 
     matched = 0
     pairs = None  # per Fusion body, in list order: the rebuilt bodies paired with it, or None
+    artefacts = ()  # Fusion bodies left unpaired because they are too small to be real
 
 
 def _sv(sb):
@@ -148,6 +149,19 @@ def match_bodies(fusion, built, fresh=()):
             names.pairs[fi] = members
             groups[fb.get("name")] = members
             used.update(members)
+    # 15 Dec: a body of a few thousandths of a mm3 is an artefact of Fusion's sketch, not part of
+    # the design; a rebuild without it is the same part (see ARTEFACT_BODY_MM3).
+    art = [
+        fb.get("name")
+        for fi, fb in enumerate(fusion)
+        if names.pairs[fi] is None
+        and fb.get("solid") is not False
+        and isinstance(fb.get("volume_mm3"), (int, float))
+        and 0 < fb["volume_mm3"] < ARTEFACT_BODY_MM3
+    ]
+    if art:
+        names.artefacts = art
+        names.matched += len(art)
     ok = names.matched == len(fusion) and len(used) == len(built)
     return names, ok, groups
 
@@ -160,8 +174,9 @@ def explain_mismatch(fusion, built, names, groups):
     used = {b for pr in pairs if pr for b in pr}
     left = [b for b in built if b.get("name") not in used and (b.get("bbox") or {}).get("min")]
     out = []
+    art = set(getattr(names, "artefacts", ()) or ())
     for fi, fb in enumerate(fusion):
-        if pairs[fi] or not fb.get("bbox_mm"):
+        if pairs[fi] or not fb.get("bbox_mm") or fb.get("name") in art:
             continue
         if fb.get("solid") is False and not left:
             out.append(

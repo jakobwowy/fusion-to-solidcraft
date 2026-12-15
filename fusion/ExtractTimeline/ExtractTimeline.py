@@ -28,7 +28,7 @@ SKETCH_GEOMETRY = True   # curve-by-curve sketch contents (the bulk of the outpu
 
 # Bumped whenever the captured shape changes, so re-running upgrades older files in place
 # instead of skipping them -- a resumable run should not also mean a stale one.
-SCHEMA = 30   # 30 = 29 with the placements each step moved (`occurrences_moved`: before, after, what moves along) # 29 = 28 with the design each linked placement comes from (`link`: id, path, version) # 28 = 27 with fillet and chamfer sets that hold whole faces recorded as the faces' edges (from_faces), and each set's isTangentChain # 27 = 26 with before-step inputs resumed on the next visit (inputs_pending) # 26 = 25 plus mesh bases (a design whose mesh steps come first and real modelling after is read from the step after its last mesh step on; that state is its starting body) # 25 = 24 made affordable for big assemblies (linked designs read and hidden as a whole, per-step times, linked body lists written once) # 24 = 23 with body lists for big assemblies (linked bodies read once, cap 6000) # 23 = 22 with its test's fixes (feature results read rolled back again, mesh STL written directly) # Crosslink 2026-11-15: 17-21 add `x` (feature inputs/results), per-step bodies, spline shapes, sketch texts; 22 adds frozen states, mesh files, parent components
+SCHEMA = 30   # 30 = 29 with the placements each step moved (`occurrences_moved`: before, after, what moves along) and brought in (`occurrences_added`) # 29 = 28 with the design each linked placement comes from (`link`: id, path, version) # 28 = 27 with fillet and chamfer sets that hold whole faces recorded as the faces' edges (from_faces), and each set's isTangentChain # 27 = 26 with before-step inputs resumed on the next visit (inputs_pending) # 26 = 25 plus mesh bases (a design whose mesh steps come first and real modelling after is read from the step after its last mesh step on; that state is its starting body) # 25 = 24 made affordable for big assemblies (linked designs read and hidden as a whole, per-step times, linked body lists written once) # 24 = 23 with body lists for big assemblies (linked bodies read once, cap 6000) # 23 = 22 with its test's fixes (feature results read rolled back again, mesh STL written directly) # Crosslink 2026-11-15: 17-21 add `x` (feature inputs/results), per-step bodies, spline shapes, sketch texts; 22 adds frozen states, mesh files, parent components
 
 # Crosslink 2026-11-15 (schema 22): steps whose result the rebuild could not reproduce. The
 # translator writes this list after a run ({"<path under OUT_DIR without suffix>": [step, ...]});
@@ -1254,7 +1254,7 @@ def still_current(seen):
       27      before-step inputs that the old wall-clock budget cut off (inputs_lost)
       28      fillet and chamfer sets that hold whole faces (designs with either feature)
       29      the design a linked placement comes from (designs with a linked occurrence)
-      30      the placements a step moved (designs with joints)
+      30      the placements a step moved or brought in (designs with joints or linked placements)
     """
     schema = seen.get("schema", 0)
     if schema >= SCHEMA:
@@ -1279,7 +1279,8 @@ def still_current(seen):
     if schema < 29 and any(r.get("entity") == "Occurrence" and r.get("referenced")
                            for r in seen.get("timeline") or []):
         return False
-    if schema < 30 and any(r.get("entity") in JOINT_KINDS for r in seen.get("timeline") or []):
+    if schema < 30 and any(r.get("entity") in JOINT_KINDS or (r.get("entity") == "Occurrence" and r.get("referenced"))
+                           for r in seen.get("timeline") or []):
         return False
     return True
 
@@ -1764,6 +1765,16 @@ def places_now(design):
         if m is not None:
             out[path] = (m, get(get(occ, "component"), "name"), linked)
     return out
+
+
+def added_places(before, after):
+    """Schema 30: the placements a step brought in, each with where it sits in the model
+    (full_path, component, linked, after: row-major, cm). A placement inside a component has
+    no place of its own in the timeline record (KugelVentil's M90S_ali:3 under Rotator); this is it."""
+    if not isinstance(before, dict) or not isinstance(after, dict):
+        return None
+    return [{"full_path": p, "component": c, "linked": l, "after": list(m)}
+            for p, (m, c, l) in sorted(after.items()) if p not in before]
 
 
 def moved_places(before, after):
@@ -3247,6 +3258,9 @@ def describe_design(design, data_file, parts):
                     mv = moved_places(prev.get("places"), r.get("places"))
                     if mv:
                         rec["occurrences_moved"] = mv
+                    ad = added_places(prev.get("places"), r.get("places"))
+                    if ad:
+                        rec["occurrences_added"] = ad
                     prev["places"] = r.get("places")
                     if "x" in r:
                         got_x = True

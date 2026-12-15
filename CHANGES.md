@@ -212,6 +212,10 @@ Which designs are read:
   changed are moved: a component can have placements inside and outside it (KugelVentil's EndstückMännlich). SolidCraft
   gets the position, not a joint. An older extract says why the joint is not translated. KugelVentil's three rigid
   joints are translated; corpus 351 -> 355 translated, frozen 18 -> 15.
+- Schema 30 also records the placements a step brought in (`occurrences_added`, with their place in the model). A
+  linked placement whose timeline record has no path or matrix (KugelVentil's M90S_ali:3) is placed from there:
+  M90S is inserted as its own translation instead of Fusion's frozen state, corpus 355 -> 356 translated. Every
+  remaining open step in the corpus is now a kernel limit, a kernel error or a kernel measuring difference.
 - A readable conversion report (`f2s/report.py`): `<design>.report.md` next to each script and
   `conversion-report.md` for a run. It lists every step that did not become a SolidCraft feature, what happened to it
   (Fusion's geometry taken over, left out, rebuild stops short) and why, sorted into causes: beyond what SolidCraft's

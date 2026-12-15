@@ -84,6 +84,16 @@ def _emit_linked(step, comp, out, ctx):
     path, kind = found
     full = step.get("full_path") or ""
     m = step.get("transform")
+    if not full or not (isinstance(m, list) and len(m) == 16):
+        # Schema 30: the placement as the step brought it in, from the model's own list
+        # (KugelVentil's M90S_ali:3 has neither path nor matrix in its timeline record)
+        added = [
+            a
+            for a in step.get("occurrences_added") or []
+            if a.get("linked") and a.get("component") == comp and isinstance(a.get("after"), list)
+        ]
+        if len(added) == 1:
+            full, m = added[0].get("full_path") or "", added[0]["after"]
     if not full or "+" in full or not (isinstance(m, list) and len(m) == 16):
         # Fusion gave no place for it (a placement inside another component): not yet
         return None

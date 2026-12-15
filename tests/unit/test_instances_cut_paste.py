@@ -112,11 +112,10 @@ class Instances(unittest.TestCase):
                 }
             ],
         }
-        # both carry the same name, so the box test cannot tell them apart: both are moved by
-        # name lookup; by position each finds its own rebuilt body
+        # only the twin whose box changed moves, and by position it finds its own rebuilt body
         out = []
         emit_joint(step, out, ctx)
-        self.assertEqual(sorted(out[0]["params"]["bodies"]), ["Body2", "Body3"])
+        self.assertEqual(out[0]["params"]["bodies"], ["Body3"])
 
 
 class CutPaste(unittest.TestCase):

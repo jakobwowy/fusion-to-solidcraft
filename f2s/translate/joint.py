@@ -44,12 +44,62 @@ def motion(before, after):
     return _mul(_mat(after), _rigid_inverse(_mat(before)))
 
 
-def _moved(body, after_boxes):
-    """Did Fusion's box of this body change with the step? Unknown counts as moved."""
-    a, b = body.get("bbox_mm"), after_boxes.get(body.get("name"))
-    if not a or not b:
-        return True
-    return any(abs(a[i][k] - b[i][k]) > 1e-3 for i in range(2) for k in range(3))
+def _stayed(fusion, after):
+    """Indices of the bodies in `fusion` that Fusion still shows in the same place after the
+    step. Matched as a multiset of (name, box): every placement of a component has
+    bodies of the same names (SchubladenschrankHochEinReihig: two Links#), so a lookup by name
+    took the moved twin's box for the one that stayed. Without a record, nothing stayed."""
+    import collections
+
+    def key(b):
+        bb = b.get("bbox_mm")
+        if not bb:
+            return None
+        return (b.get("name"), tuple(round(v, 3) for q in bb for v in q))
+
+    left = collections.Counter(key(b) for b in after or [] if isinstance(b, dict) and key(b))
+    out = set()
+    for i, b in enumerate(fusion):
+        k = key(b)
+        if k and left[k] > 0:
+            left[k] -= 1
+            out.add(i)
+    return out
+
+
+def _claims(moved, fusion, stayed, after):
+    """{body index: the one move it belongs to} for bodies several moves of the step could take.
+
+    SchubladenschrankHochEinReihig's Starr 3 moves three placements of one component at once;
+    each moved body went along with all three motions. A body belongs to the motion that puts
+    its old box onto one of Fusion's new boxes of its name."""
+    from f2s.translate.structure import _moved_box
+
+    want = {}
+    for n, mv in enumerate(moved):
+        if mv.get("linked") or not (isinstance(mv.get("before"), list) and isinstance(mv.get("after"), list)):
+            continue
+        comps = {mv.get("component")} | set(mv.get("inside") or [])
+        for i, b in enumerate(fusion):
+            if b.get("component") in comps and i not in stayed:
+                want.setdefault(i, []).append(n)
+    out = {}
+    for i, ns in want.items():
+        if len(ns) < 2 or not fusion[i].get("bbox_mm"):
+            continue
+        best, best_d = None, None
+        for n in ns:
+            m = motion(moved[n]["before"], moved[n]["after"])
+            q = _moved_box(fusion[i]["bbox_mm"], m)
+            for a in after:
+                if a.get("name") != fusion[i].get("name") or not a.get("bbox_mm"):
+                    continue
+                d = max(abs(u - v) for qa, qb in zip(q, a["bbox_mm"]) for u, v in zip(qa, qb))
+                if best_d is None or d < best_d:
+                    best, best_d = n, d
+        if best is not None and best_d < 1e-2:
+            out[i] = best
+    return out
 
 
 def emit_joint(step, out, ctx):
@@ -59,14 +109,11 @@ def emit_joint(step, out, ctx):
             raise Skip("where the joint put the placements was not recorded (extract schema < 30)")
         return {"moved": 0}  # nothing moved: the joint only holds what is already in place
     fusion = ctx.get("fusion_bodies") or []
-    after_boxes = {
-        b.get("name"): b.get("bbox_mm")
-        for b in step.get("bodies_after") or []
-        if isinstance(b, dict) and b.get("name")
-    }
+    stayed = _stayed(fusion, step.get("bodies_after"))
     linked = ctx.get("linked_placements") or {}
+    claims = _claims(moved, fusion, stayed, step.get("bodies_after") or [])
     done = 0
-    for mv in moved:
+    for n_mv, mv in enumerate(moved):
         before, after = mv.get("before"), mv.get("after")
         if not (
             isinstance(before, list) and len(before) == 16 and isinstance(after, list) and len(after) == 16
@@ -92,7 +139,10 @@ def emit_joint(step, out, ctx):
         idx = [
             i
             for i, b in enumerate(fusion)
-            if b.get("component") in comps and b.get("solid") is not False and _moved(b, after_boxes)
+            if b.get("component") in comps
+            and b.get("solid") is not False
+            and i not in stayed
+            and claims.get(i, n_mv) == n_mv
         ]
         if not idx:
             continue  # a placement without solid bodies: nothing to move here

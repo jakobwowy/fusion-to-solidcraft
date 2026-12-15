@@ -186,6 +186,18 @@ def emit_split(step, out, ctx):
         tool = {"body": sc_body(t["face"]["body"], ctx), "point": t["face"]["point"]}
     if not plane and not tool:
         raise Skip("split tool is not a plane or a face of a body")
+    more = _more_cut_planes(step, ctx, names, plane)
+    if more:
+        # one body, cut at every plane Fusion's new faces lie on; the piece that is cut next
+        # keeps the name, so the next command can still name it
+        body = sc_body(names[0], ctx)
+        planes = [plane] + [m[0] for m in more]
+        for k, pl in enumerate(planes):
+            params = {"body": body, "plane": pl}
+            if k + 1 < len(planes):
+                params["keep_name_at"] = more[k][1]
+            out.append({"command": "solid.split_body", "params": params})
+        return {"bodies": names, "tool": "planes", "planes": len(planes)}
     for n in names:
         params = {"body": sc_body(n, ctx)}
         if plane:
@@ -194,6 +206,45 @@ def emit_split(step, out, ctx):
             params["tool"] = tool
         out.append({"command": "solid.split_body", "params": params})
     return {"bodies": names, "tool": "plane" if plane else "face"}
+
+
+def _same_plane(a, b):
+    import math
+
+    na, nb = a["normal"], b["normal"]
+    la, lb = math.sqrt(sum(v * v for v in na)), math.sqrt(sum(v * v for v in nb))
+    dot = sum(x * y for x, y in zip(na, nb)) / (la * lb)
+    if abs(abs(dot) - 1) > 1e-6:
+        return False
+    return abs(sum((a["origin"][i] - b["origin"][i]) * na[i] for i in range(3)) / la) < 1e-3
+
+
+def _more_cut_planes(step, ctx, names, plane):
+    """Further planes a split cut at, beyond the one tool Fusion recorded, or None.
+
+    15 Dec (SchubladenschrankHochEinReihig Teilen1): one face of a U-shaped frame split it into
+    four boards; the recorded tool is the face at x = 0, but the new faces lie on x = 0 and
+    x = 490. When one body became more than two pieces and every new face is planar, each of
+    their planes is a cut. -> [(plane, a point on its new face)] in Fusion's order, or None.
+    """
+    if not plane or len(names) != 1:
+        return None
+    after, before = step.get("bodies_after"), ctx.get("fusion_bodies") or []
+    if not isinstance(after, list):
+        return None
+    if len([b for b in after if b.get("solid") is not False]) - len(before) < 2:
+        return None
+    faces = (step.get("x") or {}).get("faces") or []
+    out = []
+    for f in faces:
+        surf = f.get("surface") or {}
+        if surf.get("type") != "Plane" or not f.get("point"):
+            return None
+        pl = {"origin": surf["origin"], "normal": surf["normal"]}
+        if _same_plane(pl, plane) or any(_same_plane(pl, o) for o, _ in out):
+            continue
+        out.append((pl, f["point"]))
+    return out or None
 
 
 def emit_copy_body(step, out, ctx):

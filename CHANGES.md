@@ -248,6 +248,12 @@ Which designs are read:
   (a closing Snapshot was recorded in its saved position). The report has its own sections for steps that change
   nothing in Fusion and for mesh conversions. Small designs: 89 % -> 92 % of steps translated, frozen 89 -> 67, the
   run takes 10 minutes.
+- Big assemblies one at a time, SchubladenschrankHochEinReihig first (45 -> 50 of 57 steps, frozen 11 -> 6, final
+  bodies match): a split whose one recorded face cut a body into more than two pieces cuts at every plane its new
+  faces lie on, the piece cut next keeping the name (`keep_name_at`); a joint finds the bodies that moved as a multiset
+  of name and box, not by name (two placements both hold a Links#); when one joint moves several placements of the
+  same component, each body goes with the motion that puts its box onto one of Fusion's new boxes, not with all of
+  them. Still open: features inside a component placed several times are built by Fusion in every placement at once.
 
 ## Documentation
 

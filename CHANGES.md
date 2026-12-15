@@ -198,6 +198,12 @@ Which designs are read:
   change only the steps whose commands changed reach the engine. Each answer keeps the engine seconds it cost, and
   the face attachment budget is counted in those seconds, so it decides the same on a cache hit as live.
 - `--all` starts the biggest timelines first; the corpus runner defaults to 8 jobs.
+- A readable conversion report (`f2s/report.py`): `<design>.report.md` next to each script and
+  `conversion-report.md` for a run. It lists every step that did not become a SolidCraft feature, what happened to it
+  (Fusion's geometry taken over, left out, rebuild stops short) and why, sorted into causes: beyond what SolidCraft's
+  kernel can build (with the largest size that fits, when SolidCraft names it), kernel error, edge selection, built
+  but different, not supported by the converter yet, missing data from Fusion. Steps the kernel cannot build are
+  reported rather than worked around.
 - SolidCraft 0.64: a Fusion body under 0.01 mm3 without a partner counts as a drawing artefact
   (`ARTEFACT_BODY_MM3`, `names.artefacts`). VentilMotor's Körper3 (0.0064 mm3, extruded from a 0.0002 mm2 gap where a
   spline almost meets a line) no longer exists in 0.64, which closes the gap, and every later step check failed on it.

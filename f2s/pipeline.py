@@ -14,6 +14,7 @@ from f2s.geometry.frames import frame_normal, to_world
 from f2s.geometry.vec import dot
 from f2s.model.load import disambiguate_bodies, expand_linked, saved_marker
 from f2s.model.values import CM_UNITS, UNITS, order_parameters
+from f2s.report import write_design_report
 from f2s.state import import_lost, lockstep_snaps, lockstep_stats, lockstep_timeline, vol_offset
 from f2s.translate.registry import HANDLERS
 from f2s.verify import cache
@@ -981,4 +982,8 @@ def one(path, out_path, cli, do_verify, with_constraints=False, export_step=None
         report["checks"] = lockstep_stats.pop(threading.get_ident())
     lockstep_snaps.pop(threading.get_ident(), None)
     end_session()
+    try:
+        write_design_report(report, os.path.splitext(out_path)[0])
+    except Exception:
+        pass  # the report is a reading aid; the coverage file holds the same facts
     return report

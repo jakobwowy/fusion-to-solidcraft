@@ -1,0 +1,241 @@
+# SPDX-License-Identifier: Apache-2.0
+"""The conversion report people read: which Fusion steps did not become SolidCraft features, and why.
+
+The coverage JSON holds every detail; this turns it into plain text, one file per design
+(`<design>.report.md`) and one for a whole run (`conversion-report.md`). A step SolidCraft's kernel
+cannot build is reported, not worked around: Fusion's geometry is taken over at that point and the
+report says so.
+"""
+
+import os
+import re
+
+# what happened to a step, in words; translated and carried steps are not listed
+OUTCOME = {
+    "frozen": "Fusion's geometry taken over (not editable here)",
+    "build-failed": "left out, the rebuild stops short of it",
+    "untranslated": "not converted",
+    "skipped": "left out",
+    "no-effect": "left out, changes nothing in Fusion",
+}
+
+# (category, test on the raw reason, plain explanation); the first that matches wins
+_RULES = [
+    (
+        "kernel-limit",
+        re.compile(
+            r"larger than the faces beside its edges allow|no distance tried builds|narrows to a point"
+        ),
+        "SolidCraft cannot make it this large here; Fusion lets it run past the neighbouring face",
+    ),
+    (
+        "kernel-error",
+        re.compile(r"SMLib|blend failed|not a closed solid|Corner|kernel", re.I),
+        "SolidCraft's geometry kernel failed on it",
+    ),
+    (
+        "edge-selection",
+        re.compile(r"equally near \d+ edges|is smooth|tangentially"),
+        "the edge picked from Fusion does not identify one sharp edge in SolidCraft",
+    ),
+    (
+        "differs",
+        re.compile(r"built, but not what Fusion had|differs"),
+        "built, but the result is not Fusion's",
+    ),
+    (
+        "suppressed",
+        re.compile(r"suppressed in Fusion"),
+        "suppressed in Fusion",
+    ),
+    (
+        "no-data",
+        re.compile(r"no edge geometry captured|could not be read|no readable|not captured", re.I),
+        "Fusion did not give enough data about it",
+    ),
+    (
+        "not-supported",
+        re.compile(
+            r"no mapping|not supported|selection holds|no recipe|needs sketch|linked design|cannot", re.I
+        ),
+        "the converter does not handle this yet",
+    ),
+]
+
+CATEGORY_TITLE = {
+    "kernel-limit": "Beyond what SolidCraft's kernel can build",
+    "kernel-error": "SolidCraft kernel error",
+    "edge-selection": "Edge selection",
+    "differs": "Built, but different from Fusion",
+    "not-supported": "Not supported by the converter yet",
+    "no-data": "Missing data from Fusion",
+    "suppressed": "Suppressed in Fusion",
+    "other": "Other",
+}
+
+_LIMIT = re.compile(r"limits the radius to ([0-9.]+) mm|largest distance that fits is ([0-9.]+) mm")
+
+
+def raw_reason(step):
+    return (
+        step.get("frozen_because")
+        or step.get("reason")
+        or step.get("not_translated_because")
+        or step.get("left_out")
+        or ""
+    )
+
+
+def classify(raw):
+    """(category, plain explanation) for the raw reason a step carries."""
+    for cat, rx, text in _RULES:
+        if rx.search(raw or ""):
+            m = _LIMIT.search(raw or "")
+            if cat == "kernel-limit" and m:
+                text += f" (largest size that fits: {m.group(1) or m.group(2)} mm)"
+            return cat, text
+    return "other", ""
+
+
+def _short(raw, n=180):
+    raw = re.sub(r"^error: step \d+ \(([\w.]+)\): ", r"\1: ", (raw or "").strip())
+    raw = " ".join(raw.split())
+    return raw if len(raw) <= n else raw[: n - 1] + "…"
+
+
+def open_steps(cov):
+    """The steps worth telling: not converted, with their outcome and reason."""
+    out = []
+    for s in cov.get("steps") or []:
+        st = s.get("status")
+        if st in ("translated", "carried"):
+            continue
+        raw = raw_reason(s)
+        cat, text = classify(raw)
+        out.append(
+            {
+                "index": s.get("index"),
+                "name": s.get("name"),
+                "entity": s.get("entity"),
+                "status": st,
+                "outcome": OUTCOME.get(st, st),
+                "category": cat,
+                "explanation": text,
+                "raw": _short(raw),
+            }
+        )
+    return out
+
+
+def _cell(t):
+    return str(t if t is not None else "").replace("|", "\\|")
+
+
+def design_report(cov):
+    """The report of one design as Markdown."""
+    total = cov.get("steps_total") or len(cov.get("steps") or [])
+    steps = open_steps(cov)
+    major = [s for s in steps if s["status"] not in ("skipped", "no-effect")]
+    minor = [s for s in steps if s["status"] in ("skipped", "no-effect")]
+    done = total - len(steps)
+    lines = ["# Conversion report: {}".format(cov.get("design") or cov.get("stem") or "?"), ""]
+    lines.append(
+        f"{done} of {total} timeline steps became SolidCraft features, {len(major)} not converted."
+        + (f" {len(minor)} left out because they change nothing or are suppressed." if minor else "")
+    )
+    fm = cov.get("final_bodies_match")
+    if fm is not None:
+        lines.append(
+            "Final bodies: {}.".format(
+                "match Fusion" if fm else "do not match Fusion (see the steps below and the coverage file)"
+            )
+        )
+    lines.append("")
+    if not major:
+        lines.append("Every step that changes the model was converted.")
+    else:
+        lines += [
+            "## Not converted",
+            "",
+            "| Step | Feature | Type | What happened | Why |",
+            "|---|---|---|---|---|",
+        ]
+        for s in major:
+            why = s["explanation"] or s["raw"]
+            if s["explanation"] and s["raw"]:
+                why += " (SolidCraft: “{}”)".format(s["raw"])
+            lines.append(
+                "| {} | {} | {} | {} | {} |".format(
+                    s["index"], _cell(s["name"]), _cell(s["entity"]), _cell(s["outcome"]), _cell(why)
+                )
+            )
+        lines += [
+            "",
+            "Where Fusion's geometry was taken over, the steps after it are built on Fusion's body; the",
+            "result is the same part, but this step cannot be edited in SolidCraft.",
+        ]
+    if minor:
+        lines += ["", "## Left out", ""]
+        for s in minor:
+            lines.append(
+                "- step {} {} ({}): {}".format(
+                    s["index"], s["name"], s["entity"], s["explanation"] or s["raw"]
+                )
+            )
+    return "\n".join(lines) + "\n"
+
+
+def write_design_report(cov, stem):
+    path = stem + ".report.md"
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(design_report(cov))
+    return path
+
+
+def run_report(reports):
+    """The report of a whole run as Markdown: one line per design, then every open step by reason."""
+    rows, by_cat = [], {}
+    for r in sorted(reports, key=lambda r: str(r.get("design") or r.get("stem") or "")):
+        steps = [s for s in open_steps(r) if s["status"] not in ("skipped", "no-effect")]
+        name = r.get("design") or r.get("stem") or "?"
+        total = r.get("steps_total") or len(r.get("steps") or [])
+        fm = r.get("final_bodies_match")
+        rows.append(
+            "| {} | {} / {} | {} | {} |".format(
+                _cell(name),
+                total - len(steps),
+                total,
+                len(steps),
+                "yes" if fm else ("no" if fm is not None else "–"),
+            )
+        )
+        for s in steps:
+            by_cat.setdefault(s["category"], []).append((name, s))
+    n_open = sum(len(v) for v in by_cat.values())
+    lines = [
+        "# Conversion report",
+        "",
+        f"{len(rows)} designs, {n_open} steps not converted.",
+        "",
+        "| Design | Steps converted | Not converted | Final bodies match |",
+        "|---|---|---|---|",
+        *rows,
+    ]
+    order = list(CATEGORY_TITLE)
+    for cat in sorted(by_cat, key=lambda c: order.index(c) if c in order else len(order)):
+        items = by_cat[cat]
+        lines += ["", f"## {CATEGORY_TITLE.get(cat, cat)} ({len(items)})", ""]
+        for name, s in items:
+            lines.append(
+                "- {}, step {} {} ({}): {}".format(
+                    name, s["index"], s["name"], s["entity"], s["raw"] or s["explanation"]
+                )
+            )
+    return "\n".join(lines) + "\n"
+
+
+def write_run_report(reports, outdir):
+    path = os.path.join(outdir, "conversion-report.md")
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(run_report(reports))
+    return path

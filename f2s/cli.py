@@ -11,6 +11,7 @@ import time
 from f2s import config
 from f2s.config import DEFAULT_CLI, HOME, STATE_WANTED_CAP
 from f2s.pipeline import one
+from f2s.report import write_run_report
 from f2s.verify import cache
 from f2s.verify.grade import compare_to_fusion, fusion_volumes, geometry_fallback
 from f2s.verify.session import end_session
@@ -428,6 +429,7 @@ def main():
             for k, v in sorted(missing.items(), key=lambda kv: -kv[1])[:12]:
                 print(f"  {k:<34} {v}")
         print("\nreport: {}".format(os.path.join(args.outdir, "rebuild-report.json")))
+        print(f"readable: {write_run_report(reports, args.outdir)}")
         return 0
 
     out_path = args.out or os.path.splitext(os.path.splitext(args.input)[0])[0] + ".json"

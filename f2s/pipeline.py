@@ -8,7 +8,8 @@ import re
 import subprocess
 import threading
 
-from f2s.config import FACE_ATTACH, FACE_ATTACH_BUDGET_S, FACE_ATTACH_MAX
+from f2s import config
+from f2s.config import FACE_ATTACH_BUDGET_S, FACE_ATTACH_MAX
 from f2s.errors import Skip
 from f2s.geometry.frames import frame_normal, to_world
 from f2s.geometry.vec import dot
@@ -23,7 +24,7 @@ from f2s.verify.frozen import use_frozen_state
 from f2s.verify.grade import verify
 from f2s.verify.lockstep import lockstep
 from f2s.verify.match import _without_lost, explain_mismatch, match_bodies
-from f2s.verify.session import _cli_json, end_session
+from f2s.verify.session import PrefixRunner, _cli_json, drop_checkpoints, end_session
 
 
 def _created_component_ids(cli, cmds):
@@ -608,8 +609,12 @@ def _matches_final(doc, built):
     return match_bodies([b for b in fb if b.get("solid") is not False], built)[1]
 
 
-def _body_sig(cli, cmds):
-    d, err = _cli_json(cli, ["eval"], cmds)
+def _body_sig(cli, cmds, runner=None, at=0):
+    """The bodies' names, volumes, areas and boxes. With a runner, cmds[:at] comes from its saved state."""
+    if runner is not None and at > 0:
+        d, err = runner.run(["eval"], cmds, at)
+    else:
+        d, err = _cli_json(cli, ["eval"], cmds)
     if err or not isinstance(d, dict):
         return None
     sig = []
@@ -661,6 +666,17 @@ def _sketch_points(cmds, i, frame, limit=3):
 
 def attach_faces(cmds, cli):
     """-> (commands, {"tried", "attached", ...}). The commands are the input when nothing held."""
+    runner = PrefixRunner(cli) if cli else None
+    try:
+        # 15 Dec: checking all attachments together first did not pay: in 6 of 6 designs one
+        # of them changed the bodies, so each is still checked on its own
+        return _attach_faces(cmds, cli, runner)
+    finally:
+        if runner is not None:
+            runner.close()
+
+
+def _attach_faces(cmds, cli, runner):
     stats = {"tried": 0, "attached": 0}
     cand = [
         i
@@ -701,10 +717,10 @@ def attach_faces(cmds, cli):
         stats["tried"] += 1
         # which faces lie in the sketch's plane and look the same way: ask for the bodies there
         # are at this point of the script, then for their faces
-        res, err = _cli_json(
-            cli,
+        res, err = runner.run(
             ["run", "--results"],
             new[:i] + [{"command": "inspect.measure", "params": {"names_only": True}}],
+            i,
         )
         try:
             bodies = [b["name"] for b in res[-1]["bodies"]][:40]
@@ -713,10 +729,10 @@ def attach_faces(cmds, cli):
             continue
         if not bodies:
             continue
-        res, err = _cli_json(
-            cli,
+        res, err = runner.run(
             ["run", "--results"],
             new[:i] + [{"command": "model.faces", "params": {"body": b}} for b in bodies],
+            i,
         )
         if err or not isinstance(res, list):
             why[re.sub(r"step \d+ ", "", str(err or "no face list"))[:200]] += 1
@@ -748,7 +764,7 @@ def attach_faces(cmds, cli):
                     },
                 }
             ]
-            res1, err = _cli_json(cli, ["run", "--results"], probe)
+            res1, err = runner.run(["run", "--results"], probe, i)
             if err or not isinstance(res1, list) or not isinstance(res1[-1], dict):
                 why[re.sub(r"step \d+ ", "", str(err or "no reply"))[:200]] += 1
                 continue
@@ -756,10 +772,10 @@ def attach_faces(cmds, cli):
                 why["attachment: {}".format(res1[-1].get("attachment"))] += 1
                 continue
             sid = res1[-1]["sketch"]
-            res2, err = _cli_json(
-                cli,
+            res2, err = runner.run(
                 ["run", "--results"],
                 probe + [{"command": "timeline.inspect", "params": {"feature": sid}}],
+                i,
             )
             if err or not isinstance(res2, list):
                 why[re.sub(r"step \d+ ", "", str(err or "no reply"))[:200]] += 1
@@ -788,7 +804,7 @@ def attach_faces(cmds, cli):
             trial = new[:i] + [probe[-1], edit] + new[i + 1 :]
             # each attachment on its own must leave the bodies as they were (one that does not
             # used to take all the others of the design down with it)
-            if not _same_sig(before, _body_sig(cli, trial)):
+            if not _same_sig(before, _body_sig(cli, trial, runner, i)):
                 why["bodies differ with it"] += 1
                 continue
             new = trial
@@ -797,7 +813,7 @@ def attach_faces(cmds, cli):
             break
     if not done:
         return cmds, stats
-    if _same_sig(before, _body_sig(cli, new)):
+    if _same_sig(before, _body_sig(cli, new, runner, done[0])):
         stats["attached"] = len(done)
         return new, stats
     # the bodies differ with the attachments in: keep the script as it was
@@ -867,6 +883,7 @@ def one(path, out_path, cli, do_verify, with_constraints=False, export_step=None
     lockstep_snaps.pop(threading.get_ident(), None)
     lockstep_stats.pop(threading.get_ident(), None)
     end_session()
+    drop_checkpoints()
     doc["_dir"] = os.path.dirname(os.path.abspath(path))
     script, report = translate(doc, with_constraints, cli if cli and os.path.exists(cli) else None)
     # Crosslink 2026-11-15 (evening): a design without a timeline (direct modelling, or an
@@ -950,7 +967,7 @@ def one(path, out_path, cli, do_verify, with_constraints=False, export_step=None
                 report["final_bodies_match"] = ok
 
     if (
-        FACE_ATTACH
+        config.FACE_ATTACH
         and cli
         and os.path.exists(cli)
         and not report.get("direct_import")
@@ -1012,6 +1029,7 @@ def one(path, out_path, cli, do_verify, with_constraints=False, export_step=None
         report["checks"] = lockstep_stats.pop(threading.get_ident())
     lockstep_snaps.pop(threading.get_ident(), None)
     end_session()
+    drop_checkpoints()
     try:
         write_design_report(report, os.path.splitext(out_path)[0])
     except Exception:

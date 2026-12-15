@@ -78,6 +78,12 @@ LINKED_ROOT = None
 
 
 USE_SESSION = os.environ.get("CROSSLINK_SESSION", "1") != "0"
+# 15 Dec: the session saves its design (with SolidCraft's geometry cache) at a refusal; a build
+# from such a checkpoint costs about a second where the script from nothing cost a minute.
+# CHECKPOINTS_KEEP: how many saved states a translation thread keeps. FULL_ON_REFUSAL=1 goes back
+# to building the whole script from nothing whenever the session refuses a command.
+CHECKPOINTS_KEEP = 6
+FULL_ON_REFUSAL = os.environ.get("CROSSLINK_FULL_ON_REFUSAL", "0") == "1"
 READ_ONLY = ("sketch.inspect", "document.", "inspect.", "model.")
 QUIET_COMMANDS = ("sketch.", "parameters.add", "component.create")  # change no body by themselves
 

@@ -162,9 +162,17 @@ def main():
         help="with --all: build every design, also those whose input did not change "
         "since the last run in --outdir",
     )
+    ap.add_argument(
+        "--no-face-attach",
+        action="store_true",
+        help="leave sketches on their planes instead of trying each on a face of the model "
+        "(the pass takes up to FACE_ATTACH_BUDGET_S engine seconds per design; for quick runs)",
+    )
     args = ap.parse_args()
     if args.no_cache:
         cache.disable()
+    if args.no_face_attach:
+        config.FACE_ATTACH = False
 
     config.LOCKSTEP_TIMEOUT_S = config.VERIFY_TIMEOUT_S = max(1, args.verify_timeout)
 

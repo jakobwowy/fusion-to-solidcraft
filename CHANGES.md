@@ -266,6 +266,16 @@ Which designs are read:
 - ParallelAnschlag (104 -> 133 of 141, final bodies match): placements inside a placement a joint or Snapshot moved
   go along with it (`carry_nested`); Fusion lists only the moved placement itself. One case stays open where Fusion's
   own data disagree (FixierRing built after Position7 lies away from its parent).
+- Checkpoints instead of building from nothing (15 Dec). A SolidCraft `.sc` holds the engine's geometry cache: opening
+  one or building a few commands on it with `eval --in` takes about a second where the script from nothing took a
+  minute (TopPlate 1 s against 55 s). The step check's session saves its design when it refuses a command; a second
+  engine process builds the rest of the step on that state instead of the whole script
+  (`CROSSLINK_FULL_ON_REFUSAL=1` goes back to the old way), and the session opens the state that engine saved and
+  goes on from there. A refused command that leaves something behind is taken back with undo before the session is
+  given up; a new session opens the last checkpoint instead of replaying. `attach_faces` builds each try on saved
+  states of the shared beginning (`PrefixRunner`); each attachment is still checked on its own (checking all together
+  first failed in 6 of 6 designs, one of them always changed the bodies). X-Belt-Tensioner: with the same 150 s budget 14 sketches tried
+  instead of 9, 11 attached instead of 7. `--no-face-attach` leaves the pass out for quick runs.
 
 ## Documentation
 

@@ -3,10 +3,11 @@
 
 import threading
 
+from f2s import config
 from f2s.config import LOCKSTEP_FAST_BODIES, LOCKSTEP_SNAPS, USE_SESSION
 from f2s.state import lockstep_snaps, lockstep_stats, lockstep_timeline
 from f2s.verify import cache
-from f2s.verify.session import _cli_json, _lockstep_session
+from f2s.verify.session import _cli_json, _lockstep_session, checkpoints, eval_from
 
 
 def _snap(cmds, bodies, feats):
@@ -109,6 +110,16 @@ def _lockstep_engine(cli, cmds):
         got = _lockstep_session(cli, cmds)
         if got is not None:
             return got
+        # 15 Dec: the session could not do it; build only what follows its last saved state
+        best = None if config.FULL_ON_REFUSAL else checkpoints().find(cmds)
+        if best and best[0] > 0:
+            res, err = eval_from(cli, cmds, *best)
+            st = lockstep_stats.setdefault(threading.get_ident(), {})
+            st["from_checkpoint"] = st.get("from_checkpoint", 0) + 1
+            if err:
+                return None, err
+            lockstep_timeline[threading.get_ident()] = res.get("timeline") or []
+            return [b for b in res.get("bodies") or [] if b.get("measured_by") != "mesh"], None
     snaps = lockstep_snaps.get(threading.get_ident()) or []
     snap = next((s for s in reversed(snaps) if len(s[0]) <= len(cmds) and cmds[: len(s[0])] == s[0]), None)
     if snap and len(snap[1]) >= LOCKSTEP_FAST_BODIES:

@@ -263,6 +263,9 @@ Which designs are read:
   own coordinates. When the component is placed once and not at the origin, the sketch plane is put where the
   placement takes it (`component_placement`); the 2D curves and profile picks stay as they are. Components placed
   several times (SchubladenschrankHochEinReihig) are not covered yet.
+- ParallelAnschlag (104 -> 133 of 141, final bodies match): placements inside a placement a joint or Snapshot moved
+  go along with it (`carry_nested`); Fusion lists only the moved placement itself. One case stays open where Fusion's
+  own data disagree (FixierRing built after Position7 lies away from its parent).
 
 ## Documentation
 

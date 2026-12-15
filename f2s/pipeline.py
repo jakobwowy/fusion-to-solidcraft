@@ -16,6 +16,7 @@ from f2s.model.load import disambiguate_bodies, expand_linked, saved_marker
 from f2s.model.values import CM_UNITS, UNITS, order_parameters
 from f2s.report import write_design_report
 from f2s.state import import_lost, lockstep_snaps, lockstep_stats, lockstep_timeline, vol_offset
+from f2s.translate.joint import carry_nested
 from f2s.translate.registry import HANDLERS
 from f2s.verify import cache
 from f2s.verify.frozen import use_frozen_state
@@ -513,6 +514,7 @@ def translate(doc, with_constraints=False, cli=None):
                     rec["lockstep_before_freeze"] = before_freeze
         # where each placement is now (schema 30), for later placements of the same component
         places = ctx.setdefault("placements", {})
+        carry_nested(places, step.get("occurrences_moved"))
         for a in (step.get("occurrences_added") or []) + (step.get("occurrences_moved") or []):
             if a.get("full_path") and isinstance(a.get("after"), list) and len(a["after"]) == 16:
                 places[a["full_path"]] = (a.get("component"), a["after"])

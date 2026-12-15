@@ -185,3 +185,41 @@ def emit_snapshot(step, out, ctx):
     if not step.get("occurrences_moved"):
         return {"carried": True}
     return emit_joint(step, out, ctx)
+
+
+def carry_nested(places, moved):
+    """Move the placements inside a moved one along with it, in `places` ({path: (component,
+    Fusion matrix)}). Fusion lists only the placement a joint or Snapshot moved, not the ones it
+    holds (ParallelAnschlag's Position7 moves Schraubenfixierung:1, and FixierRing:1 inside it
+    goes along unlisted); a sketch in such a placement was then put where it had been."""
+    listed = {mv.get("full_path") for mv in moved or []}
+    for mv in moved or []:
+        path, before, after = mv.get("full_path"), mv.get("before"), mv.get("after")
+        if not path or not (isinstance(before, list) and isinstance(after, list)):
+            continue
+        m = motion(before, after)
+        for p, (comp, old) in list(places.items()):
+            if p in listed or not p.startswith(path + "+") or not isinstance(old, list):
+                continue
+            n = _mul(m, _mat(old))
+            places[p] = (
+                comp,
+                [
+                    n[0][0],
+                    n[0][1],
+                    n[0][2],
+                    n[0][3] / 10.0,
+                    n[1][0],
+                    n[1][1],
+                    n[1][2],
+                    n[1][3] / 10.0,
+                    n[2][0],
+                    n[2][1],
+                    n[2][2],
+                    n[2][3] / 10.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0,
+                ],
+            )

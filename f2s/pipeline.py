@@ -685,6 +685,16 @@ def translate(doc, with_constraints=False, cli=None):
         steps.append(rec)
         cmd_end.append(len(cmds))
 
+    # 16 Dec: cosmetic features left out along the way, tried again at the end of the timeline
+    added_later = None
+    if cli and any(x.get("status") == "omitted" for x in steps):
+        from f2s.addlater import add_omitted_later
+
+        try:
+            added_later = add_omitted_later(cmds, steps, ctx, cli)
+        except Exception as e:
+            added_later = {"error": f"{type(e).__name__}: {e}"}
+
     finish = finish_structure(cmds, ctx, cli) if cli and ctx.get("built") else {}
 
     # Crosslink 2026-11-30: a design saved with its timeline marker rolled back is, in Fusion,
@@ -717,7 +727,7 @@ def translate(doc, with_constraints=False, cli=None):
         edit = editability(doc.get("timeline") or [], steps)
     except Exception as e:
         edit = {"error": f"{type(e).__name__}: {e}"}
-    omitted = [x for x in steps if x.get("status") == "omitted"]
+    omitted = [x for x in steps if x.get("status") in ("omitted", "approximated")]
 
     def _final_ok(strict_check):
         def check():
@@ -768,7 +778,9 @@ def translate(doc, with_constraints=False, cli=None):
         # 16 Dec: compared strictly, without allowing for cosmetic features left out
         "final_bodies_match": _final_ok(strict_check=True),
         "final_match_except_omitted": _final_ok(strict_check=False) if omitted else None,
-        "steps_omitted": len(omitted),
+        "steps_omitted": sum(1 for x in steps if x.get("status") == "omitted"),
+        "steps_approximated": sum(1 for x in steps if x.get("status") == "approximated"),
+        "added_later": added_later,
         "body_names_shared_across_components": shared_names,
         "steps": steps,
     }

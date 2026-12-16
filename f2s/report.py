@@ -18,6 +18,7 @@ OUTCOME = {
     "skipped": "left out",
     "no-effect": "left out, changes nothing in Fusion",
     "omitted": "left out (cosmetic, the kernel cannot build it), to be added later",
+    "approximated": "added at the end the way the kernel allows (fewer edges or a smaller size)",
 }
 
 # (category, test on the raw reason, plain explanation); the first that matches wins

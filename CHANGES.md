@@ -299,6 +299,13 @@ Which designs are read:
   say "match except for the cosmetic features left out". `regress.py diff` counts fewer editable steps as worse and
   notes a strict-only final difference. Small corpus: 21 steps left out, editable steps 631 -> 717 of 891 (80 %),
   12 designs more editable and none less, 72 final results still match allowing for the left-out edges.
+- Left-out cosmetic features added at the end (16 Dec, `f2s/addlater.py`). After the last step each omitted fillet or
+  chamfer is tried again at the end of the timeline: as recorded, then edge by edge (a failing edge once more with the
+  largest size the kernel says fits), then whole with that size. A try is kept when it builds, changes no other body
+  and brings the volume closer to Fusion's; as recorded and closing the gap it counts as translated (`moved_to_end`),
+  otherwise `approximated` with how. Small corpus: of 21, 7 approximated (2 designs match exactly again), 14 still
+  open: 6 whose edge points lie where the body was before a later move, 5 the kernel still refuses at the end, 2
+  ambiguous edge picks, 1 whose body is gone. Each keeps its tries in the coverage file for the agentic pass.
 
 ## Documentation
 

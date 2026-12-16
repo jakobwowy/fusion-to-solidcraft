@@ -65,7 +65,7 @@ def rank(out):
     groups = collections.defaultdict(
         lambda: {"steps": 0, "designs": set(), "dead": 0, "final": {}, "category": None, "example": None}
     )
-    designs = {"total": 0, "matching": 0, "editable": 0, "with_effect": 0}
+    designs = {"total": 0, "matching": 0, "editable": 0, "with_effect": 0, "held_back": []}
     for d, _, names in os.walk(out):
         for n in names:
             if not n.endswith(".coverage.json"):
@@ -75,6 +75,10 @@ def rank(out):
             with open(path, encoding="utf-8") as fh:
                 cov = json.load(fh)
             designs["total"] += 1
+            if cov.get("fusion_repair_first"):
+                # 16 Dec: not migrated, Fusion shows faults; repaired there, not in the converter
+                designs["held_back"].append(design)
+                continue
             designs["matching"] += bool(cov.get("final_bodies_match"))
             ed = cov.get("editability") or {}
             designs["editable"] += ed.get("editable") or 0
@@ -135,6 +139,8 @@ def main():
         f"{designs['total']} designs, final bodies match {designs['matching']}; "
         f"steps with an effect that stay editable: {designs['editable']}/{designs['with_effect']} ({100 * share:.0f} %)"
     )
+    if designs["held_back"]:
+        print(f"held back, repair in Fusion first: {len(designs['held_back'])}: " + ", ".join(os.path.basename(d) for d in designs["held_back"]))
     print(f"{'score':>6} {'steps':>5} {'dsg':>3} {'dead':>4} {'final':>5}  {'who':9} cause")
     for r in rows[: args.top]:
         fin = ""

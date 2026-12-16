@@ -353,6 +353,16 @@ Which designs are read:
   confirms it. A sketch text, extruded from its own sketch without a profile list, no longer counts as an extrude
   from a body face. Small corpus: all 6 such steps translated, 5 designs better (ConnectableSetupBlocks 15 -> 27
   editable steps), none worse; editable steps 732 -> 752.
+- Designs Fusion shows faults in are not migrated (16 Dec, Jakob: repair them in Fusion first). `tools/
+  fusion_health_check.py` runs in Fusion through the MCP `script` feature: it opens each design hidden, lists
+  timeline items in a warning or error state (with Fusion's message) and linked designs not at their latest
+  version, closes it unsaved, and appends one JSON line per design to a file (resumable after a timeout). The
+  finding lies beside the extract as `<design>.health.json` (or in it as `fusion_health`). The converter then
+  writes no script; the report lists what to repair. A finding for another version of the design does not count,
+  so a repaired, newly extracted design goes through again. Suppressed and rolled-back items are no faults.
+  regress notes held-back designs, rank lists them apart. Whole hub: 8 of 82 designs held back (small corpus 5:
+  Absaugsystem, MFC-CNC-StoppButton, MFT-CNC-X-Belt-Tensioner, MFT-Table-SchulladenFrontenGriffFrässung,
+  SchubladenModularSchrank).
 
 ## Documentation
 

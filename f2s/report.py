@@ -161,8 +161,37 @@ def _cell(t):
     return str(t if t is not None else "").replace("|", "\\|")
 
 
+def _repair_lines(rep):
+    """What to repair in Fusion first, as Markdown list lines."""
+    import re
+
+    out = []
+    for f in rep.get("faults") or []:
+        msg = re.sub(r"<[^>]+>", " ", f.get("message") or "").strip()
+        state = "error" if "Error" in (f.get("state") or "") else "warning"
+        out.append("- step {} {}: {} in Fusion: {}".format(f.get("index"), f.get("name"), state, msg[:160]))
+    for link in rep.get("out_of_date_links") or []:
+        out.append("- linked design {} is not at its latest version (placed: v{})".format(link.get("name"), link.get("version")))
+    return out
+
+
 def design_report(cov):
     """The report of one design as Markdown."""
+    rep = cov.get("fusion_repair_first")
+    if rep:
+        # 16 Dec, Jakob: a design Fusion shows faults in is repaired there first, not migrated
+        return "\n".join(
+            [
+                "# Conversion report: {}".format(cov.get("design") or cov.get("stem") or "?"),
+                "",
+                "Not migrated: Fusion itself shows faults in this design (checked {}). Repair them in".format(
+                    rep.get("checked") or "?"
+                ),
+                "Fusion, save, extract the design again, then convert it.",
+                "",
+                *_repair_lines(rep),
+            ]
+        ) + "\n"
     total = cov.get("steps_total") or len(cov.get("steps") or [])
     steps = open_steps(cov)
     major = [s for s in steps if s["status"] not in ("skipped", "no-effect")]
@@ -237,6 +266,9 @@ def run_report(reports):
         name = r.get("design") or r.get("stem") or "?"
         total = r.get("steps_total") or len(r.get("steps") or [])
         fm = r.get("final_bodies_match")
+        if r.get("fusion_repair_first"):
+            rows.append("| {} | – / {} | – | repair in Fusion first |".format(_cell(name), total))
+            continue
         rows.append(
             "| {} | {} / {} | {} | {} |".format(
                 _cell(name),

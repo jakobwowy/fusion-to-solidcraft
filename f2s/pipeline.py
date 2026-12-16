@@ -721,7 +721,12 @@ def translate(doc, with_constraints=False, cli=None):
                     commands=len(cmds) - mark,
                     text_as="outline",
                     text_native_tried=tried,
-                    lockstep={"fusion_bodies": len(fb), "built_bodies": len(built), "matched": names.matched, "ok": ok},
+                    lockstep={
+                        "fusion_bodies": len(fb),
+                        "built_bodies": len(built),
+                        "matched": names.matched,
+                        "ok": ok,
+                    },
                 )
                 if not ok:
                     rec["lockstep"]["why"] = explain_mismatch(fb, built, names, groups)
@@ -1147,6 +1152,36 @@ def _save_design_engine(cli, out_path, sc_path):
     return r.stdout, replay_errors
 
 
+def fusion_repair_first(path, doc):
+    """What Fusion itself shows wrong in this design, or None when it is sound or unchecked.
+
+    16 Dec: the finding of tools/fusion_health_check.py lies beside the extract as
+    <design>.health.json (beside the real file when the corpus links to it), or in the extract
+    as `fusion_health`. Warnings and errors of timeline items and linked designs not at their
+    latest version count; suppressed and rolled back items do not. A finding for another
+    version of the design than the one extracted does not count.
+    """
+    h = doc.get("fusion_health")
+    if not isinstance(h, dict):
+        side = os.path.realpath(path)
+        side = side[: -len(".timeline.json")] + ".health.json" if side.endswith(".timeline.json") else None
+        if not side or not os.path.exists(side):
+            return None
+        with open(side, encoding="utf-8") as fh:
+            h = json.load(fh)
+    if h.get("design_version") not in (None, doc.get("version")):
+        return None
+    faults = [
+        f
+        for f in h.get("faults") or []
+        if f.get("state") in ("WarningFeatureHealthState", "ErrorFeatureHealthState")
+    ]
+    stale = h.get("out_of_date_links") or []
+    if not faults and not stale:
+        return None
+    return {"checked": h.get("checked"), "faults": faults, "out_of_date_links": stale}
+
+
 def one(path, out_path, cli, do_verify, with_constraints=False, export_step=None):
     with open(path, encoding="utf-8") as fh:
         doc = json.load(fh)
@@ -1156,6 +1191,27 @@ def one(path, out_path, cli, do_verify, with_constraints=False, export_step=None
     end_session()
     drop_checkpoints()
     doc["_dir"] = os.path.dirname(os.path.abspath(path))
+    repair = fusion_repair_first(path, doc)
+    if repair:
+        # 16 Dec, Jakob: a design Fusion itself shows faults in is not migrated; it is repaired in
+        # Fusion first (tools/fusion_health_check.py finds them). No script, the report says why.
+        report = {
+            "design": doc.get("name"),
+            "path": doc.get("path"),
+            "fusion_repair_first": repair,
+            "steps_total": len(doc.get("timeline") or []),
+            "steps_translated": 0,
+            "steps": [],
+            "commands": 0,
+            "coverage": 0.0,
+        }
+        os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
+        with open(out_path, "w", encoding="utf-8") as fh:
+            json.dump({"commands": []}, fh)
+        with open(out_path[: -len(".json")] + ".coverage.json", "w", encoding="utf-8") as fh:
+            json.dump(report, fh, ensure_ascii=False, indent=1)
+        write_design_report(report, os.path.splitext(out_path)[0])
+        return report
     script, report = translate(doc, with_constraints, cli if cli and os.path.exists(cli) else None)
     # Crosslink 2026-11-15 (evening): a design without a timeline (direct modelling, or an
     # imported file kept as it came) has no history in Fusion either, and one with mesh

@@ -79,6 +79,8 @@ def _summary(cov):
         "final_loose": bool(cov.get("final_bodies_match") or cov.get("final_match_except_omitted")),
         "editable": (cov.get("editability") or {}).get("editable"),
         "status": [(s.get("index"), s.get("status")) for s in steps],
+        # 16 Dec: not migrated because Fusion itself shows faults (repaired there first)
+        "repair_first": bool(cov.get("fusion_repair_first")),
     }
 
 
@@ -91,6 +93,9 @@ def _compare(old, new):
     longer matches even allowing for the features left out.
     """
     worse, better, notes = [], [], []
+    if new.get("repair_first") != old.get("repair_first"):
+        notes.append("held back: Fusion shows faults, repair there first" if new.get("repair_first") else "no longer held back for Fusion faults")
+        return worse, better, notes
     more_editable = old.get("editable") is not None and new.get("editable") is not None
     if more_editable and new["editable"] != old["editable"]:
         (worse if new["editable"] < old["editable"] else better).append(

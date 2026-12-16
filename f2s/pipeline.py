@@ -177,8 +177,14 @@ def _emit_suppressed(step, kind, cmds, ctx, cli):
     if err or not _same_bodies(before, after):
         return undo()
     n = len(cmds) - mark
+    # 17 Dec: the sketch names it took stay taken. They are in the script now, and a later
+    # sketch of the same Fusion name got the same name again (BenchDogProject: two Skizze2,
+    # the first suppressed, "another feature is called `Skizze2 (4)`").
+    names_taken = set(ctx.get("sketch_names") or ())
     ctx.clear()
     ctx.update(saved)
+    if names_taken:
+        ctx["sketch_names"] = names_taken
     ctx["out"] = cmds
     ctx["sc_tl_len"] = len(lockstep_timeline.get(threading.get_ident()) or [])
     return n

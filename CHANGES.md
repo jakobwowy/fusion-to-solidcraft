@@ -287,6 +287,8 @@ Which designs are read:
 - Features suppressed in Fusion (16 Dec) are translated and then suppressed with `timeline.suppress`, so turning one
   back on works in SolidCraft as in Fusion. The step is kept only when the bodies after it are those before it, and
   its translation leaves nothing behind for the later steps. Small corpus: all 21 such steps, by unique feature names (the ids a session gives are not those of a build from nothing).
+  Only the sketch names it took stay taken (17 Dec): they are in the script, and a later sketch of the same Fusion
+  name got the same name again (BenchDogProject, two `Skizze2`, the first suppressed: editable 43 -> 46).
 - Effect of open steps (16 Dec, `f2s/impact.py`). The coverage file holds `editability`: from Fusion's body lists the
   run works out which bodies each step changed; a frozen step lists the translated steps before it whose bodies its
   Fusion geometry replaces (`dead_steps`), and the design how many steps with an effect stay editable.

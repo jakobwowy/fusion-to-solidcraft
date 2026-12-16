@@ -230,7 +230,13 @@ def emit_offset_faces(step, out, ctx):
     d = expr(step.get("distance"))
     if not d:
         raise Skip("no offset distance expression")
-    out.append({"command": "solid.offset_face", "params": {"faces": pts, "distance": d}})
+    params = {"faces": pts, "distance": d}
+    # 16 Dec (MFT-Table Flächen versetzen1): the face of an insert lies where another body
+    # touches it; without a body the point took the neighbour's face
+    only = _only_body(step, ctx)
+    if only:
+        params["body"] = only
+    out.append({"command": "solid.offset_face", "params": params})
     return {"faces": len(pts)}
 
 

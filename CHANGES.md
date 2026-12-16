@@ -326,6 +326,12 @@ Which designs are read:
   placements (or in place). The copy follows its source, as a placement follows its component. Kept only when more
   bodies pair with Fusion's. Whole hub: 4 designs, 15 steps. MFT-Table: lockstep matches 42 -> 54, final bodies now
   match Fusion; its offset of a twin's face stays frozen (the point finds no face in SolidCraft).
+- Body pairing by best fit (16 Dec). Pairing took the first rebuilt body within the extent and volume limits; two
+  drawer fronts in one place, 0.39 % apart in volume, swapped names, and a chamfer named the wrong body ("equally
+  near 2 edges", the other front already chamfered there). Each Fusion body now takes the partner that fits extent
+  and volume best together. Offset faces name their body as chamfers do (twins: the first, then copied). The other
+  "equally near" cases of the small corpus are chamfers on the arc of a fillet SolidCraft does not build. Small
+  corpus: editable steps 711 -> 728 of 891, 4 designs better, none worse; MFT-Table 22 editable steps, final match.
 
 ## Documentation
 

@@ -76,8 +76,14 @@ def match_bodies(fusion, built, fresh=()):
                 vtol = max(vtol, IMPORT_VOLUME_TOL)
             if vol and sv is not None and abs(sv - vol) > max(vtol * abs(vol), BODY_VOLUME_FLOOR_MM3):
                 continue
-            if best_d is None or d < best_d:
-                best, best_d = sb.get("name"), d
+            # 16 Dec (MFT-Table: two drawer fronts in one place, 0.39 % apart in volume): the
+            # first body within the limits took the other's partner, and a later chamfer named
+            # the wrong body. Extent and volume both count, each against its own limit.
+            score = d / (1e-3 * size + 1e-3)
+            if vol and sv is not None:
+                score += abs(sv - vol) / max(vtol * abs(vol), BODY_VOLUME_FLOOR_MM3)
+            if best_d is None or score < best_d:
+                best, best_d = sb.get("name"), score
         if best:
             names[fb.get("name")] = best
             names.matched += 1

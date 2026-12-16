@@ -366,6 +366,16 @@ Which designs are read:
 - `tools/fusion_update_links.py` (16 Dec): Fusion script that takes the latest version of every stale linked
   design, recomputes and saves only when no fault is new and fewer links are stale. It saved nothing in the
   small corpus: in MFT-CNC-TopControlBox and Absaugsystem the update broke a joint, so Jakob repaired those by hand.
+- Repaired designs re-extracted, and two rebuild faults they uncovered (16 Dec). Jakob repaired the five held-back
+  designs of the small corpus in Fusion; after a new health check and extract they all go through again, three of
+  them matching Fusion at the end. In MFT-Table-SchulladenFrontenGriffFrässung the frozen state of the joint Starr 1
+  took bodies out of the linked VacuumPod, and VacuumPod:2 and :3 reused that emptied component (11 bodies short).
+  A later placement of a linked design whose shared component a Fusion state emptied now comes in as a copy of its
+  own (`VacuumPod #2`). Then SolidCraft left that copy's end stop 50 mm below the rest: it had taken the name of a
+  leftover body removed one step earlier, and an `occurrence.move` passes over such a body. Every removal
+  (`f2s.remove`) now renames the bodies to names of their own first. GriffFrässung: final bodies match again, step
+  checks 36 -> 54 of 54; a chamfer and an offset that were wrong unnoticed are now frozen (editable 24 -> 19).
+  Small corpus: final match 69 -> 70 of 76.
 
 ## Documentation
 

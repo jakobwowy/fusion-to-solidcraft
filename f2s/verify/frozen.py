@@ -108,6 +108,12 @@ def use_frozen_state(step, cmds, mark, ctx, cli, rec):
             cmds.append({"command": "body.rename", "params": {"body": o, "name": tomb}})
             gone.append(tomb)
         cmds.append({"command": "solid.remove", "params": {"bodies": gone}})
+        # 16 Dec: removing bodies of a linked design's placement takes them from its component,
+        # which later placements of that design would share (GriffFrässung: VacuumPod:2 and :3
+        # came in without the bodies Starr 1's state had replaced). Those get a copy of their own.
+        for comp in ctx.get("linked_components") or {}:
+            if any(comp in o for o in old):
+                ctx.setdefault("linked_emptied", set()).add(comp)
     inserts = [
         {"command": "file.insert_step", "params": {"path": one, "name": _import_name(step, k)}}
         for k, one in enumerate(state_files(st, ctx.get("src_dir")))
@@ -129,10 +135,14 @@ def use_frozen_state(step, cmds, mark, ctx, cli, rec):
             # by name only one of them counted as used and paired bodies were removed.
             used = {b for pair in (names2.pairs or []) if pair for b in pair}
             left = [b.get("name") for b in built if b.get("name") not in used]
-            cmds.append({"command": "solid.remove", "params": {"bodies": left}})
+            # 16 Dec: under a name of their own, as the replaced bodies above (f2s.remove)
+            from f2s.remove import remove_commands
+
+            n_cmds = len(cmds)
+            cmds.extend(remove_commands(left, "leftover at step {}".format(step.get("index"))))
             built2, err2 = lockstep(cli, cmds)
             if err2:
-                cmds.pop()
+                del cmds[n_cmds:]
             else:
                 built = built2
                 names2, ok, groups2 = match_bodies(after, built, fresh)

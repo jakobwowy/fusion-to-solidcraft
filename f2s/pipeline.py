@@ -626,10 +626,13 @@ def translate(doc, with_constraints=False, cli=None):
                     dn, _, dg = match_bodies(ctx.get("fusion_bodies") or [], fresh)
                     doubles = sorted({b for n in dn for b in (dg.get(n) or [dn[n]])})
                     if doubles:
-                        cmds.append({"command": "solid.remove", "params": {"bodies": doubles}})
+                        from f2s.remove import remove_commands
+
+                        n_rm = len(cmds)
+                        cmds.extend(remove_commands(doubles, "double at step {}".format(step.get("index"))))
                         built2, err2 = lockstep(cli, cmds)
                         if err2:
-                            cmds.pop()
+                            del cmds[n_rm:]
                         else:
                             built = built2
                             rec["doubles_removed"] = len(doubles)
@@ -650,10 +653,13 @@ def translate(doc, with_constraints=False, cli=None):
                         # the bodies left over are those instances: take them out again.
                         used = {b for n in names for b in (groups.get(n) or [names[n]])}
                         extra = [b.get("name") for b in built if b.get("name") not in used]
-                        cmds.append({"command": "solid.remove", "params": {"bodies": extra}})
+                        from f2s.remove import remove_commands
+
+                        n_rm = len(cmds)
+                        cmds.extend(remove_commands(extra, "pattern instance off at step {}".format(step.get("index"))))
                         built2, err2 = lockstep(cli, cmds)
                         if err2:
-                            cmds.pop()
+                            del cmds[n_rm:]
                         else:
                             built = built2
                             names, ok, groups = match_bodies(fb, built)

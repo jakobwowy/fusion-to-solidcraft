@@ -211,10 +211,14 @@ def _emit_linked(step, comp, out, ctx):
     links = ctx.setdefault("linked_components", {})
     n = links.get(comp, 0) + 1
     params = {"path": path, "name": comp}
-    if n > 1:
+    occ = f"{comp}:{n}"
+    if n > 1 and comp in (ctx.get("linked_emptied") or ()):
+        # an earlier Fusion state took bodies from the shared component: a copy of its own
+        params["name"] = f"{comp} #{n}"
+        occ = f"{comp} #{n}:1"
+    elif n > 1:
         params["reuse"] = True
     out.append({"command": "component.insert_design", "params": params})
-    occ = f"{comp}:{n}"
     # Fusion's matrix is row-major with its translation in cm
     rows = [m[0:3] + [m[3] * 10.0], m[4:7] + [m[7] * 10.0], m[8:11] + [m[11] * 10.0]]
     ident = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]]

@@ -45,8 +45,9 @@ class Twins(unittest.TestCase):
         self.assertEqual((stale, src), (["Body8"], "Body7"))
         self.assertAlmostEqual(mat[3], 100.0)
         cmds = twin_commands(got)
-        self.assertEqual(cmds[0], {"command": "solid.remove", "params": {"bodies": ["Body8"]}})
-        self.assertTrue(cmds[1]["params"]["copy"])
+        self.assertEqual(cmds[0], {"command": "body.rename", "params": {"body": "Body8", "name": "stale twin #0"}})
+        self.assertEqual(cmds[1], {"command": "solid.remove", "params": {"bodies": ["stale twin #0"]}})
+        self.assertTrue(cmds[2]["params"]["copy"])
 
     def test_twin_out_of_reach_of_every_placement_gives_nothing(self):
         far = [[1000.0, 0, 0], [1001.0, 1, 1]]

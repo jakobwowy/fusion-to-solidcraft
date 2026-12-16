@@ -90,10 +90,9 @@ def twin_copies(step, fusion, built, names, ctx):
 
 def twin_commands(copies):
     """The script lines for twin_copies' answer."""
-    cmds = []
-    stale = sorted({n for s, _, _ in copies for n in s})
-    if stale:
-        cmds.append({"command": "solid.remove", "params": {"bodies": stale}})
+    from f2s.remove import remove_commands
+
+    cmds = remove_commands(sorted({n for s, _, _ in copies for n in s}), "stale twin")
     for _, src, mat in copies:
         cmds.append({"command": "solid.move", "params": {"bodies": [src], "copy": True, "matrix": mat}})
     return cmds

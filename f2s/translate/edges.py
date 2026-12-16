@@ -60,9 +60,23 @@ def _only_body(step, ctx):
     if x.get("body_count") != 1 or len(bs) != 1:
         return None
     name = bs[0].get("name")
-    if sum(1 for b in ctx.get("fusion_bodies") or [] if b.get("name") == name) != 1:
-        return None
+    fusion = ctx.get("fusion_bodies") or []
+    same = [i for i, b in enumerate(fusion) if b.get("name") == name]
     if name in (ctx.get("groups") or {}):
+        return None
+    if len(same) > 1:
+        # 16 Dec: twins of a component placed more than once (MFT-Table's Bohrvorlage); the
+        # first one gets the feature, f2s.twins copies the result onto the others
+        if {fusion[i].get("component") for i in same} != {bs[0].get("component")}:
+            return None
+        from f2s.translate.context import rebuilt_of
+
+        try:
+            got = rebuilt_of(same[0], fusion, ctx)
+        except Skip:
+            return None
+        return got[0] if len(got) == 1 else None
+    if len(same) != 1:
         return None
     return (ctx.get("names") or {}).get(name)
 
@@ -237,7 +251,9 @@ def emit_delete_faces(step, out, ctx):
         raise Skip("no face geometry captured ({} faces referenced)".format(step.get("face_count", "?")))
     rows = component_placement(step.get("parent_component"), ctx)
     if rows:
-        pts = [[round(sum(rows[i][k] * p[k] for k in range(3)) + rows[i][3], 9) for i in range(3)] for p in pts]
+        pts = [
+            [round(sum(rows[i][k] * p[k] for k in range(3)) + rows[i][3], 9) for i in range(3)] for p in pts
+        ]
     params = {"faces": pts, "heal": True}
     if step.get("name"):
         params["name"] = step["name"]

@@ -90,19 +90,30 @@ def _omit_cosmetic(step, failed_cmds, ctx, rec):
         omitted_after_omission=category == "edge-selection" or None,
         omitted={
             "commands": failed_cmds,
-            "bodies": [{"fusion": b.get("name"), "rebuilt": r, "volume_mm3": round(dv, 4)} for b, r, dv in changes],
+            "bodies": [
+                {"fusion": b.get("name"), "rebuilt": r, "volume_mm3": round(dv, 4)} for b, r, dv in changes
+            ],
             "volume_pct": round(
-                max(100.0 * abs(dv) / max(abs((by_name[b.get("name")][0].get("volume_mm3") or 1.0)), 1e-9)
-                    for b, _r, dv in changes), 4
+                max(
+                    100.0 * abs(dv) / max(abs(by_name[b.get("name")][0].get("volume_mm3") or 1.0), 1e-9)
+                    for b, _r, dv in changes
+                ),
+                4,
             ),
         },
-        lockstep={"fusion_bodies": len(after), "built_bodies": len(built), "matched": names2.matched, "ok": True},
+        lockstep={
+            "fusion_bodies": len(after),
+            "built_bodies": len(built),
+            "matched": names2.matched,
+            "ok": True,
+        },
     )
     return True
 
 
 def _same_bodies(a, b):
     """Do two measurements hold the same bodies (names, volumes)?"""
+
     def sig(bodies):
         return sorted((x.get("name"), round(x.get("volume_mm3") or 0.0, 3)) for x in bodies or [])
 
@@ -146,9 +157,10 @@ def _emit_suppressed(step, kind, cmds, ctx, cli):
     for k, c in enumerate(feats):
         c["params"] = dict(c.get("params") or {})
         c["params"].setdefault(
-            "name", "{} (suppressed in Fusion, step {}{})".format(
+            "name",
+            "{} (suppressed in Fusion, step {}{})".format(
                 step.get("name") or kind, step.get("index"), f", {k + 1}" if len(feats) > 1 else ""
-            )
+            ),
         )
     before, err = lockstep(cli, cmds[:mark])
     tl0 = len(lockstep_timeline.get(threading.get_ident()) or [])
@@ -644,6 +656,25 @@ def translate(doc, with_constraints=False, cli=None):
                             built = built2
                             names, ok, groups = match_bodies(fb, built)
                             rec["pattern_instances_removed"] = len(extra)
+                    if not ok:
+                        # 16 Dec: a feature in a component placed more than once (f2s.twins)
+                        from f2s.twins import twin_commands, twin_copies
+
+                        copies = twin_copies(step, fb, built, names, ctx)
+                        if copies:
+                            n0 = len(cmds)
+                            cmds.extend(twin_commands(copies))
+                            built2, err2 = lockstep(cli, cmds)
+                            names2 = ok2 = groups2 = None
+                            if not err2:
+                                names2, ok2, groups2 = match_bodies(fb, built2)
+                            if err2 or names2.matched <= names.matched:
+                                del cmds[n0:]
+                                rec["twins_tried"] = (err2 or "no closer to Fusion")[:200]
+                            else:
+                                built, names, ok, groups = built2, names2, ok2, groups2
+                                ctx["built"] = built
+                                rec["twins_copied"] = len(copies)
                     ctx["names"] = names
                     ctx["groups"] = groups
                     rec["lockstep"] = {
@@ -666,7 +697,9 @@ def translate(doc, with_constraints=False, cli=None):
                 # where in SolidCraft's timeline it belongs, for adding it later in its place
                 _b, terr = lockstep(cli, cmds)
                 if not terr:
-                    rec["omitted"]["timeline_position"] = len(lockstep_timeline.get(threading.get_ident()) or [])
+                    rec["omitted"]["timeline_position"] = len(
+                        lockstep_timeline.get(threading.get_ident()) or []
+                    )
             elif use_frozen_state(step, cmds, mark, ctx, cli, rec):
                 checked_now = True
                 # what the rebuilt step got wrong, before Fusion's state replaced it
@@ -740,17 +773,17 @@ def translate(doc, with_constraints=False, cli=None):
     def _final_ok(strict_check):
         def check():
             return bool(
-                    ctx.get("built") is not None
-                    and ctx.get("fusion_bodies")
-                    and not (rolled and "features_kept" not in rolled)
-                    and (
-                        match_bodies(ctx["fusion_bodies"], ctx["built"])[1]
-                        # 15 Dec (X-Belt-Tensioner): a Snapshot as the last step was recorded with the
-                        # assembly in its saved position, 20 mm off; the design itself ends where the
-                        # rebuild does. Fusion's final bodies are the design's end state.
-                        or _matches_final(doc, ctx["built"])
-                    )
+                ctx.get("built") is not None
+                and ctx.get("fusion_bodies")
+                and not (rolled and "features_kept" not in rolled)
+                and (
+                    match_bodies(ctx["fusion_bodies"], ctx["built"])[1]
+                    # 15 Dec (X-Belt-Tensioner): a Snapshot as the last step was recorded with the
+                    # assembly in its saved position, 20 mm off; the design itself ends where the
+                    # rebuild does. Fusion's final bodies are the design's end state.
+                    or _matches_final(doc, ctx["built"])
                 )
+            )
 
         if strict_check:
             with strict():

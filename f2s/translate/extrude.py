@@ -75,7 +75,7 @@ def _emit_extrude_one(step, out, ctx):
     if ctx.get("use_sketch"):
         params["sketch"] = ctx.pop("use_sketch")
     if "profiles" in params and params.get("operation") in ("join", "cut", "intersect"):
-        tg = _targets(step, ctx)
+        tg = _targets(step, ctx, twins="one")
         if tg:
             params["targets"] = tg
     if "profiles" in params and params.get("profiles") is None:
@@ -190,18 +190,19 @@ def _target_point(step, ctx, to):
     return to
 
 
-def _targets(step, ctx, twins=False):
+def _targets(step, ctx, twins=None):
     """The rebuild's names of the bodies Fusion's join, cut or intersect worked on, or None.
 
     Without targets SolidCraft takes every body the tool touches; Fusion takes the bodies
     chosen in the feature. A lid joined beside the body it rests on was merged into both.
     Only when every recorded body has exactly one counterpart, else the engine decides.
 
-    twins (holes only): a body of a component placed more than once has twins of its name and
-    component, and Fusion's feature in that component works on all of them. 16 Dec
-    (MFT-Table-SchulladenFrontenGriffFrässung Bohrung1): without targets the hole went into
-    another drawer front lying in the same place. Then every rebuilt twin is a target; a hole
-    drills only where it meets one.
+    twins: a body of a component placed more than once has twins of its name and component,
+    and Fusion's feature in that component works on all of them. Without targets the engine
+    took whatever lay in the place (MFT-Table-SchulladenFrontenGriffFrässung, 16 Dec: a hole
+    into another drawer front in the same spot, a join that merged both twins and an insert).
+    "all" (holes): every rebuilt twin is a target, a hole drills only where it meets one.
+    "one" (joins, cuts): the first twin only; f2s.twins copies the result onto the others.
     """
     x = step.get("x") or {}
     bs = x.get("bodies") or []
@@ -219,7 +220,7 @@ def _targets(step, ctx, twins=False):
             from f2s.translate.context import rebuilt_of
 
             try:
-                for i in same:
+                for i in same if twins == "all" else same[:1]:
                     out.extend(sb for sb in rebuilt_of(i, fusion, ctx) if sb not in out)
             except Skip:
                 return None

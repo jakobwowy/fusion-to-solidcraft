@@ -163,7 +163,7 @@ def emit_hole(step, out, ctx):
     # without targets SolidCraft drills every body the hole meets, here an overlapping slider.
     from f2s.translate.extrude import _targets
 
-    tg = _targets(step, ctx, twins=True)
+    tg = _targets(step, ctx, twins="all")
     if tg:
         params["targets"] = tg
     for i, pos in enumerate(positions):

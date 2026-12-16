@@ -319,6 +319,13 @@ Which designs are read:
   rebuild drilled whatever body lay in the place, here another drawer front in the same spot. Holes now target every
   rebuilt twin of the recorded body when all twins belong to its component. MFT-Table: lockstep matches 35 -> 42,
   final bodies paired 20 -> 39 of 43; editable steps 21 -> 15 (the three joints).
+- Features in a component placed more than once (16 Dec, `f2s/twins.py`). Fusion changes every placement of a
+  component with one feature; the rebuild builds in the design's space and reached one body (or, without targets,
+  merged both twins and a neighbour). Joins, cuts and fillets/chamfers now work on the first twin only, and after
+  the step every twin Fusion shows changed is replaced by a copy of that one, moved by the motion between the two
+  placements (or in place). The copy follows its source, as a placement follows its component. Kept only when more
+  bodies pair with Fusion's. Whole hub: 4 designs, 15 steps. MFT-Table: lockstep matches 42 -> 54, final bodies now
+  match Fusion; its offset of a twin's face stays frozen (the point finds no face in SolidCraft).
 
 ## Documentation
 

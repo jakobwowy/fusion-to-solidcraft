@@ -35,7 +35,7 @@ class HoleIntoTwins(unittest.TestCase):
         return {"fusion_bodies": self.FUSION, "names": Names({"Schubladenfront": "Body3"}), "groups": {}}
 
     def test_every_twin_is_a_target(self):
-        self.assertEqual(_targets(self.STEP, self.ctx(), twins=True), ["Body2", "Body3"])
+        self.assertEqual(_targets(self.STEP, self.ctx(), twins="all"), ["Body2", "Body3"])
 
     def test_without_twins_the_engine_decides(self):
         self.assertIsNone(_targets(self.STEP, self.ctx()))
@@ -43,7 +43,7 @@ class HoleIntoTwins(unittest.TestCase):
     def test_twins_of_another_component_are_not_taken(self):
         ctx = self.ctx()
         ctx["fusion_bodies"] = self.FUSION[:2] + [{"name": "Schubladenfront", "component": "Other"}]
-        self.assertIsNone(_targets(self.STEP, ctx, twins=True))
+        self.assertIsNone(_targets(self.STEP, ctx, twins="all"))
 
 
 if __name__ == "__main__":

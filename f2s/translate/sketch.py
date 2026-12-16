@@ -592,7 +592,14 @@ def text_outline(prof, step, ctx, out):
     machine with any fonts. The text is then geometry, not editable text.
     """
     sk = (ctx.get("sketch_recs") or {}).get(prof.get("sketch")) or {}
-    text = next((t for t in sk.get("texts") or [] if t.get("token") == prof.get("text_token")), None)
+    texts = sk.get("texts") or []
+    text = next((t for t in texts if t.get("token") == prof.get("text_token")), None)
+    if text is None:
+        # 16 Dec (VisionPlates, ConnectableSetupBlocks): the profile's token for the text is
+        # not the one the sketch recorded (Fusion's tokens are not stable between reads); the
+        # words find it when only one text of the sketch has them
+        same = [t for t in texts if prof.get("text") is not None and t.get("text") == prof.get("text")]
+        text = same[0] if len(same) == 1 else None
     spec = (ctx.get("plane_specs") or {}).get(prof.get("sketch"))
     if not text or not spec or not text.get("outline"):
         raise Skip("sketch text has no recorded outline")

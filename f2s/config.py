@@ -67,6 +67,7 @@ TEXT_SPLINE_POINTS = 9
 # Two bodies count as the same when their volumes differ by no more than 0.2 %, or by this
 # much for very small bodies: a 2 mm3 letter is 0.5 % off at a 0.01 mm3 difference.
 BODY_VOLUME_FLOOR_MM3 = 0.02
+SURFACE_TOL_MM = 1e-3  # pairing: volume allowed off by this depth over the body's surface (thin bodies)
 # A Fusion body smaller than this is a drawing artefact: VentilMotor's Körper3 (0.0064 mm3) is
 # extruded from a 0.0002 mm2 gap where a spline almost meets a line. SolidCraft 0.64 closes such
 # gaps, so the region and its body no longer exist; nothing real is that small.

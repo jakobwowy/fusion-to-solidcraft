@@ -4,7 +4,7 @@
 import re
 import threading
 
-from f2s.config import ARTEFACT_BODY_MM3, BODY_VOLUME_FLOOR_MM3, IMPORT_VOLUME_TOL
+from f2s.config import ARTEFACT_BODY_MM3, BODY_VOLUME_FLOOR_MM3, IMPORT_VOLUME_TOL, SURFACE_TOL_MM
 from f2s.state import import_lost, omit_offset, vol_offset
 from f2s.verify.session import _cli_json
 
@@ -74,14 +74,18 @@ def match_bodies(fusion, built, fresh=()):
             vtol = 5e-3 if fb.get("faces") and fb.get("faces") == sb.get("faces") else 2e-3
             if sb.get("name") in fresh:
                 vtol = max(vtol, IMPORT_VOLUME_TOL)
-            if vol and sv is not None and abs(sv - vol) > max(vtol * abs(vol), BODY_VOLUME_FLOOR_MM3):
+            # 16 Dec (VisionPlates: a digit 0.2 mm thick, 0.022 mm3 = 0.8 % off from the spline fit
+            # of its outline): for a thin body a percentage is the wrong measure; 1 um over its
+            # surface is allowed as well (far below 0.2 % for any body of some thickness)
+            floor = max(BODY_VOLUME_FLOOR_MM3, SURFACE_TOL_MM * (fb.get("area_mm2") or 0.0))
+            if vol and sv is not None and abs(sv - vol) > max(vtol * abs(vol), floor):
                 continue
             # 16 Dec (MFT-Table: two drawer fronts in one place, 0.39 % apart in volume): the
             # first body within the limits took the other's partner, and a later chamfer named
             # the wrong body. Extent and volume both count, each against its own limit.
             score = d / (1e-3 * size + 1e-3)
             if vol and sv is not None:
-                score += abs(sv - vol) / max(vtol * abs(vol), BODY_VOLUME_FLOOR_MM3)
+                score += abs(sv - vol) / max(vtol * abs(vol), floor)
             if best_d is None or score < best_d:
                 best, best_d = sb.get("name"), score
         if best:

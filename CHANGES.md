@@ -332,6 +332,13 @@ Which designs are read:
   and volume best together. Offset faces name their body as chamfers do (twins: the first, then copied). The other
   "equally near" cases of the small corpus are chamfers on the arc of a fillet SolidCraft does not build. Small
   corpus: editable steps 711 -> 728 of 891, 4 designs better, none worse; MFT-Table 22 editable steps, final match.
+- Sketch texts found by their words (16 Dec). "Sketch text has no recorded outline" was wrong in every case of the
+  small corpus: the outline was there, but the profile names the text by a Fusion token that differs from the one
+  the sketch recorded (tokens are not stable between reads). When the token finds nothing, the one text of the
+  sketch with the same words is taken. Body pairing also allows 1 um over a body's surface besides the percentage
+  (`SURFACE_TOL_MM`): a digit 0.2 mm thick came out 0.022 mm3 = 0.8 % off from the spline fit of its outline (all
+  24 recorded points instead of 9: the same). Small corpus: ConnectableSetupBlocks 11 -> 15 editable steps,
+  VisionPlates' text extrude translated; none worse.
 
 ## Documentation
 

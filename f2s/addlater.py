@@ -1,31 +1,36 @@
 # SPDX-License-Identifier: Apache-2.0
-"""16 Dec: cosmetic features left out along the way (status "omitted") added at the end.
+"""16 Dec: cosmetic features left out along the way (status "omitted") added later.
 
 A fillet or chamfer SolidCraft's kernel could not build where Fusion has it was left out, so the
 bodies' history stayed editable (f2s.pipeline._omit_cosmetic). After the last step each one is
-tried again at the end of the timeline, where cosmetic edges belong anyway, in the ways the
-kernel allows, first to last:
+tried again, first in its own place in the timeline (rolled back to it: the edge points are where
+they were recorded, also for a design saved with its marker rolled back, and the order is
+Fusion's), then at the end, in the ways the kernel allows:
 
-1. as recorded (later steps may have changed what stood in its way)
-2. edge by edge, keeping the edges that build, each failing edge once more with the largest size
-   the kernel says fits
-3. the whole feature with the largest size the kernel says fits
+1. as recorded (other features put back before it may have changed what stood in its way)
+2. edge by edge over all its commands, keeping the edges that build, each failing edge once
+   more with the largest size the kernel says fits
 
-A try is kept only when it builds, changes no body but the ones the feature changed in Fusion,
-and makes the gap to Fusion's volume smaller (omit_offset). As recorded and closing the gap, the
-step counts as translated (moved to the end); anything else that helps is "approximated" and
-says how. What is still open stays "omitted" for the agentic pass.
+The omitted steps go in timeline order, each place moved on by what went in before it (a
+chamfer's edge can lie on an earlier one). A try is kept when it builds, keeps every body, and
+brings the bodies closer to Fusion's final volumes; bodies made from it later (a copy, a mirror)
+may change with it, as they do in Fusion. As recorded and closing the gap, the step counts as
+translated; anything else that helps is "approximated" and says how. What is still open stays
+"omitted", with its tries, for the agentic pass.
 """
 
 import copy
 import re
 import threading
 
-from f2s.state import omit_offset
+from f2s.state import omit_offset, vol_offset
+from f2s.verify import cache
 from f2s.verify.lockstep import lockstep
 
 _FITS = re.compile(r"largest (?:distance|radius|size) that fits is ([\d.]+) mm")
 _CLOSED_MM3 = 1e-3  # a gap this small is closed (measuring noise)
+ADD_LATER_BUDGET_S = 180  # engine seconds per design for all tries
+MAX_SINGLE_EDGES = 60  # edge by edge only up to this many edges per feature
 
 
 def _size_key(c):
@@ -70,112 +75,167 @@ def _fit_bodies(cmds_in, names):
     return out
 
 
-def add_omitted_later(cmds, steps, ctx, cli):
-    """Try every omitted step again at the end of `cmds` (extended in place). -> summary dict"""
-    off = omit_offset.setdefault(threading.get_ident(), {})
-    summary = {"tried": 0, "moved_to_end": 0, "approximated": 0, "still_open": 0}
+def _fusion_volumes(ctx):
+    """{rebuilt body: Fusion's volume} for the bodies paired one to one at the end."""
+    fusion, names = ctx.get("fusion_bodies") or [], ctx.get("names")
+    pairs = getattr(names, "pairs", None) or []
+    out = {}
+    for fb, pair in zip(fusion, pairs):
+        if pair and len(pair) == 1 and fb.get("volume_mm3") is not None:
+            out[pair[0]] = fb["volume_mm3"]
+    return out
+
+
+def add_omitted_later(cmds, steps, ctx, cli, only_in_place=False):
+    """Try every omitted step again (`cmds` extended in place). only_in_place: not at the end
+    (a design saved with its marker rolled back, where the end is past the marker).
+    -> summary dict; "inserted" lists [timeline position, features] of what went in its place"""
+    tid = threading.get_ident()
+    off = omit_offset.setdefault(tid, {})
+    voff = vol_offset.get(tid) or {}
+    summary = {"tried": 0, "moved_to_end": 0, "approximated": 0, "still_open": 0, "inserted": []}
     if not cli or ctx.get("built") is None:
         return summary
-    for rec in steps:
-        if rec.get("status") != "omitted":
-            continue
+    fv = _fusion_volumes(ctx)
+    t0 = cache.clock()
+
+    def deviation(vols):
+        return sum(abs(vols[b] - voff.get(b, 0.0) - fv[b]) for b in fv if b in vols)
+
+    todo = [r for r in steps if r.get("status") == "omitted"]
+    todo.sort(key=lambda r: ((r.get("omitted") or {}).get("timeline_position") or 0, r.get("index") or 0))
+    for rec in todo:
         info = rec.get("omitted") or {}
         base = info.get("commands") or []
         if not base:
             summary["still_open"] += 1
             continue
-        summary["tried"] += 1
-        built = ctx["built"]
-        vol = {b.get("name"): b.get("volume_mm3") or 0.0 for b in built}
-        mine = {b.get("rebuilt") for b in info.get("bodies") or [] if b.get("rebuilt") in vol}
-        if not mine:
+        if cache.clock() - t0 > ADD_LATER_BUDGET_S:
             summary["still_open"] += 1
-            rec["added_later"] = {"result": "its bodies are no longer in the rebuild"}
+            summary["out_of_time"] = True
+            rec["added_later"] = {"result": "not tried: out of time"}
             continue
-        gap0 = sum(abs(off.get(r, 0.0)) for r in mine)
+        summary["tried"] += 1
+        vol = {b.get("name"): b.get("volume_mm3") or 0.0 for b in ctx["built"]}
+        dev0 = deviation(vol)
         base = _fit_bodies(base, vol)
         tries = []
 
         def judge(trial):
-            """-> (bodies, new offsets, gap) when the trial builds, touches only its bodies and helps"""
+            """-> ((bodies, volumes, deviation), None) when the trial builds, keeps every body
+            and brings the bodies closer to Fusion's final volumes; else (None, why)"""
             got, err = lockstep(cli, cmds + trial)
             if err:
                 return None, err
             now = {b.get("name"): b.get("volume_mm3") or 0.0 for b in got}
             if set(now) != set(vol):
                 return None, "the bodies changed"
-            for n, v in now.items():
-                if n not in mine and abs(v - vol[n]) > 1e-6 * max(1.0, abs(vol[n])):
-                    return None, f"body {n} changed too"
-            new_off = {r: off.get(r, 0.0) + (now[r] - vol[r]) for r in mine}
-            gap = sum(abs(v) for v in new_off.values())
-            if gap >= gap0 - 1e-9:
-                return None, "brings the volume no closer to Fusion's"
-            return (got, new_off, gap), None
+            dev = deviation(now)
+            if dev >= dev0 - 1e-6:
+                return None, "brings the volumes no closer to Fusion's"
+            return (got, now, dev), None
 
         kept, how = None, None
-        # 1. as recorded, at the end
-        res, err = judge(base)
-        tries.append(("as recorded", err))
-        if res:
-            kept, how = (base, res), "as recorded"
-        hint_err = err
-        # 2. edge by edge (each failing edge once more with the size that fits)
-        if kept is None and len(base) == 1 and _edges_alone(base[0]):
-            ok_cmds, partial, smaller_used = [], None, False
-            for c in _edges_alone(base[0]):
-                got, e = lockstep(cli, cmds + ok_cmds + [c])
-                if e:
-                    c2 = _smaller(c, e) or _smaller(c, hint_err)
-                    if c2 is not None:
-                        got, e = lockstep(cli, cmds + ok_cmds + [c2])
-                        if not e:
-                            ok_cmds.append(c2)
-                            smaller_used = True
-                    continue
-                ok_cmds.append(c)
-            if ok_cmds:
-                partial, err = judge(ok_cmds)
-                tries.append(("edge by edge", err))
-                if partial:
-                    n_all = len(base[0]["params"]["edges"])
-                    kept = (ok_cmds, partial)
-                    how = "edge by edge ({} of {} edges{})".format(
-                        len(ok_cmds), n_all, ", some smaller" if smaller_used else ""
-                    )
-        # 3. the whole feature with the size that fits
-        if kept is None and len(base) == 1:
-            c2 = _smaller(base[0], hint_err)
-            if c2 is not None:
-                res, err = judge([c2])
-                tries.append(("smaller size", err))
-                if res:
-                    kept, how = (
-                        ([c2], res),
-                        "smaller size ({} instead of {})".format(
-                            c2["params"][_size_key(c2)], base[0]["params"][_size_key(base[0])]
-                        ),
-                    )
+        pos = info.get("timeline_position")
+        places = []
+        if isinstance(pos, int):
+            # moved on by what went in before it (in timeline order, so an edge on an earlier
+            # feature put back is there to pick)
+            at = pos + sum(k for p, k in summary["inserted"] if p <= pos)
+            places.append(
+                (
+                    "in its place",
+                    lambda t, a=at: [{"command": "timeline.roll_to", "params": {"position": a}}]
+                    + t
+                    + [{"command": "timeline.roll_to_end", "params": {}}],
+                )
+            )
+        if not only_in_place:
+            places.append(("at the end", lambda t: t))
+        for where, wrap in places:
+            got = _ladder(base, wrap, judge, cmds, cli, tries, where)
+            if got:
+                kept, how = got
+                break
         if kept is None:
             summary["still_open"] += 1
             rec["added_later"] = {"result": "still open", "tries": [[h, (e or "")[:200]] for h, e in tries]}
             continue
-        trial, (got, new_off, gap) = kept
+        trial, (got, now, dev) = kept
         cmds.extend(trial)
+        if how.endswith("in its place"):
+            summary["inserted"].append(
+                [pos, sum(1 for c in trial if not c["command"].startswith("timeline."))]
+            )
+        # what still differs, for the later checks and the final comparison allowing for it
+        changed = [b for b in now if abs(now[b] - vol.get(b, 0.0)) > 1e-9]
+        for b in changed:
+            left = now[b] - voff.get(b, 0.0) - fv[b] if b in fv else off.get(b, 0.0) + now[b] - vol[b]
+            if abs(left) > 1e-9:
+                off[b] = left
+            else:
+                off.pop(b, None)
         ctx["built"] = got
-        off.update(new_off)
-        closed = gap <= _CLOSED_MM3 * max(1, len(mine))
+        closed = all(abs(off.get(b, 0.0)) <= _CLOSED_MM3 for b in changed)
         rec["added_later"] = {
             "result": how,
             "commands": len(trial),
-            "gap_mm3_before": round(gap0, 4),
-            "gap_mm3_after": round(gap, 4),
+            "deviation_mm3_before": round(dev0, 4),
+            "deviation_mm3_after": round(dev, 4),
+            "bodies_changed": len(changed),
         }
-        if how == "as recorded" and closed:
+        if how.startswith("as recorded") and closed:
             rec["status"] = "translated"
-            rec["moved_to_end"] = True
+            rec["moved_to_end"] = how.endswith("at the end")
             summary["moved_to_end"] += 1
         else:
             rec["status"] = "approximated"
             summary["approximated"] += 1
     return summary
+
+
+def _ladder(base, wrap, judge, cmds, cli, tries, where):
+    """As recorded, then edge by edge over all commands, each wrapped by `wrap` (in its place
+    or at the end). -> ((commands to add, judged result), how) or None"""
+    res, err = judge(wrap(base))
+    tries.append((f"as recorded, {where}", err))
+    if res:
+        return (wrap(base), res), f"as recorded, {where}"
+    hint = err if len(base) == 1 else None  # a size hint is only sure for a one-command feature
+    singles = []
+    for c in base:
+        singles.extend(_edges_alone(c) or [c])
+    if len(singles) > MAX_SINGLE_EDGES:
+        tries.append((f"edge by edge, {where}", f"not tried: {len(singles)} edges"))
+        return None
+    if len(singles) == 1 and _smaller(singles[0], err) is None:
+        return None  # nothing else to try for one edge
+    ok_cmds, smaller_used = [], False
+    for c in singles:
+        _got, e = lockstep(cli, cmds + wrap(ok_cmds + [c]))
+        if not e:
+            ok_cmds.append(c)
+            continue
+        c2 = _smaller(c, e) or _smaller(c, hint)
+        if c2 is not None:
+            _got, e = lockstep(cli, cmds + wrap(ok_cmds + [c2]))
+            if not e:
+                ok_cmds.append(c2)
+                smaller_used = True
+    if not ok_cmds:
+        tries.append((f"edge by edge, {where}", "no edge builds"))
+        return None
+    res, err = judge(wrap(ok_cmds))
+    tries.append((f"edge by edge, {where}", err))
+    if not res:
+        return None
+    all_same = len(ok_cmds) == len(singles) and not smaller_used
+    label = (
+        "as recorded, edge by edge"
+        if all_same
+        else "edge by edge ({} of {} edges{})".format(
+            len(ok_cmds), len(singles), ", some smaller" if smaller_used else ""
+        )
+    )
+    return (wrap(ok_cmds), res), f"{label}, {where}"
+

@@ -299,13 +299,16 @@ Which designs are read:
   say "match except for the cosmetic features left out". `regress.py diff` counts fewer editable steps as worse and
   notes a strict-only final difference. Small corpus: 21 steps left out, editable steps 631 -> 717 of 891 (80 %),
   12 designs more editable and none less, 72 final results still match allowing for the left-out edges.
-- Left-out cosmetic features added at the end (16 Dec, `f2s/addlater.py`). After the last step each omitted fillet or
-  chamfer is tried again at the end of the timeline: as recorded, then edge by edge (a failing edge once more with the
-  largest size the kernel says fits), then whole with that size. A try is kept when it builds, changes no other body
-  and brings the volume closer to Fusion's; as recorded and closing the gap it counts as translated (`moved_to_end`),
-  otherwise `approximated` with how. Small corpus: of 21, 7 approximated (2 designs match exactly again), 14 still
-  open: 6 whose edge points lie where the body was before a later move, 5 the kernel still refuses at the end, 2
-  ambiguous edge picks, 1 whose body is gone. Each keeps its tries in the coverage file for the agentic pass.
+- Left-out cosmetic features added later (16 Dec, `f2s/addlater.py`). After the last step each omitted fillet or
+  chamfer is tried again, first in its own place in the timeline (`timeline.roll_to` its position, the feature, back
+  to the end: the edge points are where they were recorded, also in a design saved with its marker rolled back, and
+  the order is Fusion's), then at the end: as recorded, then edge by edge over all its commands (a failing edge once
+  more with the largest size the kernel says fits). The omitted steps go in timeline order, each place moved on by
+  what went in before it; a marker rolled back moves on by what was inserted before it. A try is kept when it
+  builds, keeps every body and brings the bodies closer to Fusion's final volumes (bodies made from it later may
+  change with it). As recorded and closing the gap it counts as translated, otherwise `approximated` with how;
+  180 engine seconds per design, edge by edge up to 60 edges. Small corpus: of 21, 15 approximated, 6 still open
+  (with their tries in the coverage file); final results matching exactly 65 -> 69 of 76.
 
 ## Documentation
 

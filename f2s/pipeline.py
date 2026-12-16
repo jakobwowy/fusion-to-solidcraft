@@ -663,6 +663,10 @@ def translate(doc, with_constraints=False, cli=None):
                 checked_now = True
             elif failed_cmds and _omit_cosmetic(step, failed_cmds, ctx, rec):
                 checked_now = True
+                # where in SolidCraft's timeline it belongs, for adding it later in its place
+                _b, terr = lockstep(cli, cmds)
+                if not terr:
+                    rec["omitted"]["timeline_position"] = len(lockstep_timeline.get(threading.get_ident()) or [])
             elif use_frozen_state(step, cmds, mark, ctx, cli, rec):
                 checked_now = True
                 # what the rebuilt step got wrong, before Fusion's state replaced it
@@ -687,11 +691,13 @@ def translate(doc, with_constraints=False, cli=None):
 
     # 16 Dec: cosmetic features left out along the way, tried again at the end of the timeline
     added_later = None
+    # (a design saved with its marker rolled back: only in their place, before the marker; the
+    # marker below moves on by what was inserted before it)
     if cli and any(x.get("status") == "omitted" for x in steps):
         from f2s.addlater import add_omitted_later
 
         try:
-            added_later = add_omitted_later(cmds, steps, ctx, cli)
+            added_later = add_omitted_later(cmds, steps, ctx, cli, only_in_place=marker is not None)
         except Exception as e:
             added_later = {"error": f"{type(e).__name__}: {e}"}
 
@@ -710,6 +716,8 @@ def translate(doc, with_constraints=False, cli=None):
             )
             if not err and isinstance(res, dict):
                 n = len(res.get("timeline") or [])
+                # features put back in their place before the marker (f2s.addlater)
+                n += sum(k for p, k in (added_later or {}).get("inserted") or [] if p <= n)
                 cmds.append({"command": "timeline.roll_to", "params": {"position": n}})
                 rolled["features_kept"] = n
             else:

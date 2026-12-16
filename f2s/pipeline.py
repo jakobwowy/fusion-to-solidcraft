@@ -630,7 +630,15 @@ def translate(doc, with_constraints=False, cli=None):
     frozen = sum(1 for s in steps if s["status"] == "frozen")
     no_effect = sum(1 for s in steps if s["status"] == "no-effect")
     checked = [s["lockstep"]["ok"] for s in steps if s.get("lockstep")]
+    # 16 Dec: which translated steps a frozen one makes ineffective, and how much stays editable
+    try:
+        from f2s.impact import editability
+
+        edit = editability(doc.get("timeline") or [], steps)
+    except Exception as e:
+        edit = {"error": f"{type(e).__name__}: {e}"}
     report = {
+        "editability": edit,
         "lockstep_steps": len(checked),
         "lockstep_ok": sum(1 for v in checked if v),
         "first_divergence": next(

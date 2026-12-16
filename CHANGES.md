@@ -282,6 +282,13 @@ Which designs are read:
 - Features suppressed in Fusion (16 Dec) are translated and then suppressed with `timeline.suppress`, so turning one
   back on works in SolidCraft as in Fusion. The step is kept only when the bodies after it are those before it, and
   its translation leaves nothing behind for the later steps. Small corpus: all 21 such steps, by unique feature names (the ids a session gives are not those of a build from nothing).
+- Effect of open steps (16 Dec, `f2s/impact.py`). The coverage file holds `editability`: from Fusion's body lists the
+  run works out which bodies each step changed; a frozen step lists the translated steps before it whose bodies its
+  Fusion geometry replaces (`dead_steps`), and the design how many steps with an effect stay editable.
+  `final_deviation` sizes a finished rebuild that differs from Fusion (volume, body count, largest offset and body
+  volume difference). `tests/corpus/rank.py OUT` groups a run's open steps by cause and orders them by effect times
+  count (steps + ineffective steps + a weight per falsified final result). Small corpus: 72 of 76 final results match,
+  631 of 891 steps with an effect stay editable (71 %).
 
 ## Documentation
 

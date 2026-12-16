@@ -347,6 +347,12 @@ Which designs are read:
   bodies, it is built again from the outline (`text_as: outline` with the reason). Font names work in the CLI
   (installed fonts); the MCP server cannot read system fonts. Small corpus: 5 designs now carry SolidCraft text,
   none worse, final results unchanged.
+- "From object" extrude starts without a recorded object (16 Dec). The extractor noted the start kind but could not
+  read the entity; the extrude's own faces hold its caps, parallel to the sketch and its distance apart (z = 7.5
+  and 11.5 for 4 mm), and the one it runs from is the start. Only when exactly one pair fits; the step check
+  confirms it. A sketch text, extruded from its own sketch without a profile list, no longer counts as an extrude
+  from a body face. Small corpus: all 6 such steps translated, 5 designs better (ConnectableSetupBlocks 15 -> 27
+  editable steps), none worse; editable steps 732 -> 752.
 
 ## Documentation
 

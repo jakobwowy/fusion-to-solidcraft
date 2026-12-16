@@ -80,7 +80,8 @@ def _emit_extrude_one(step, out, ctx):
             params["targets"] = tg
     if "profiles" in params and params.get("profiles") is None:
         del params["profiles"]
-    so = _start_offset(step, ctx, "profiles" in params)
+    # a sketch text is extruded from its own sketch without a profile list (16 Dec)
+    so = _start_offset(step, ctx, "profiles" in params or "sketch" in params)
     if so:
         params["start_offset"] = so
     t = expr(step.get("taper"))
@@ -126,6 +127,10 @@ def _start_offset(step, ctx, from_sketch):
     _x(step)  # no feature data at all: say so rather than "not a recorded plane"
     ent = prop(step, "startExtent", "entity") or {}
     surf = (ent.get("face") or {}).get("surface") or {}
+    if frame and not surf and not ent:
+        got = _start_from_caps(step, frame)
+        if got is not None:
+            return got
     if not frame or surf.get("type") != "Plane" or not surf.get("origin") or not surf.get("normal"):
         raise Skip("extrude starts at an object that is not a recorded plane")
     n = frame_normal(frame)
@@ -133,6 +138,35 @@ def _start_offset(step, ctx, from_sketch):
         raise Skip("extrude starts at a face that is not parallel to its sketch")
     d = offset_along(surf["origin"], frame["origin"], n)
     d = round(d, 6)
+    return None if abs(d) < 1e-9 else f"{d} mm"
+
+
+def _start_from_caps(step, frame):
+    """Where a "From object" extrude starts when the object was not recorded, or None.
+
+    16 Dec (CNC-SpindleControlUnit Extrusion3, BenchDogProject Extrude3, zProbeCNC Extrusion3):
+    the extractor could not read the start entity. The extrude's own faces hold its two caps,
+    parallel to the sketch and the extrude's distance apart (z = 7.5 and 11.5 for 4 mm); the
+    one it runs from is the start. Only when exactly one pair of faces fits.
+    """
+    dist = (step.get("distance") or {}).get("value_mm")
+    if not isinstance(dist, (int, float)) or abs(dist) < 1e-9 or step.get("distance_two"):
+        return None
+    n = frame_normal(frame)
+    offs = sorted(
+        {
+            round(offset_along(f["surface"]["origin"], frame["origin"], n), 6)
+            for f in (step.get("x") or {}).get("faces") or []
+            if (f.get("surface") or {}).get("type") == "Plane"
+            and f["surface"].get("origin")
+            and f["surface"].get("normal")
+            and parallel(n, f["surface"]["normal"])
+        }
+    )
+    starts = {a for a in offs for b in offs if abs((b - a) - dist) < 1e-5}
+    if len(starts) != 1:
+        return None
+    d = starts.pop()
     return None if abs(d) < 1e-9 else f"{d} mm"
 
 

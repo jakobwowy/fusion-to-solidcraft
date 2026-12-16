@@ -3152,6 +3152,14 @@ def describe_design(design, data_file, parts):
                     rec["entity"] = type(ent).__name__
                 if _TOO_BIG:
                     rec["big_collections_skipped"] = sorted(set(_TOO_BIG))
+            # 16 Dec: suppression is read from the timeline item. `entity.isSuppressed` says
+            # False for many suppressed steps (TopControlBox: a move, two combines and an
+            # extrude in Fusion's suppressed tail) and sketches have no such property at all.
+            if rec.get("entity") != "TimelineGroup":
+                try:
+                    rec["suppressed"] = bool(tobj.isSuppressed)
+                except Exception:
+                    pass
             # What the model measures with the marker just after this step. This is the other
             # half of a lockstep check: a rebuild can roll its own timeline to the same
             # position and compare, which says *which* feature diverged instead of leaving a

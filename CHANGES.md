@@ -82,6 +82,11 @@ Which designs are read:
   changes something for it (`still_current`), or when the rebuild asks for a state its file does not hold yet
   (`states_missing`). A design read again keeps the frozen states it had.
 - Records where the timeline marker stood when the design was saved (`marker_position`, `timeline_count`).
+- `suppressed` comes from the timeline item (`TimelineObject.isSuppressed`), for every step (16 Dec). The feature's
+  own `isSuppressed` said False for many suppressed steps and sketches have none: TopControlBox recorded 7 of its
+  21 suppressed steps, so a move, two combines and an extrude Fusion leaves out were built, and the final bodies
+  did not match. A Fusion-side scan of all designs found 6 more with steps recorded as not suppressed. Extracts made
+  before need a fresh read (move the `.timeline.json` aside, the version is unchanged).
 
 ## timeline_to_solidcraft.py (the translator)
 

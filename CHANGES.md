@@ -339,6 +339,14 @@ Which designs are read:
   (`SURFACE_TOL_MM`): a digit 0.2 mm thick came out 0.022 mm3 = 0.8 % off from the spline fit of its outline (all
   24 recorded points instead of 9: the same). Small corpus: ConnectableSetupBlocks 11 -> 15 editable steps,
   VisionPlates' text extrude translated; none worse.
+- Sketch texts as SolidCraft text (16 Dec, Jakob: preferred over the outline). `sketch.text` with Fusion's words,
+  font, bold/italic and height expression (VisionPlates: `langSpacerBreite - 3 mm`), so the words stay editable and
+  the height follows its parameter. Fusion places a text by its frame, SolidCraft by capital height and baseline
+  (digits came out 0.18 mm low), so the text is built once in the CLI, its letters measured and moved onto the box
+  Fusion's letters cover; letters more than 2 % off in size are refused. When the step does not pair with Fusion's
+  bodies, it is built again from the outline (`text_as: outline` with the reason). Font names work in the CLI
+  (installed fonts); the MCP server cannot read system fonts. Small corpus: 5 designs now carry SolidCraft text,
+  none worse, final results unchanged.
 
 ## Documentation
 

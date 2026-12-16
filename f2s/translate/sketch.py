@@ -550,7 +550,18 @@ def profiles_param(step, ctx):
     if profs and all(p.get("kind") == "text" for p in profs):
         if len(profs) != 1:
             raise Skip("several sketch texts in one feature")
-        text_outline(profs[0], step, ctx, ctx["out"])
+        # 16 Dec: SolidCraft text first (editable words), the outline when that is refused
+        # or did not come out as Fusion's (the pipeline retries with text_outline_only)
+        done = False
+        if not ctx.get("text_outline_only"):
+            n0 = len(ctx["out"])
+            try:
+                text_native(profs[0], step, ctx, ctx["out"])
+                done = True
+            except Skip:
+                del ctx["out"][n0:]
+        if not done:
+            text_outline(profs[0], step, ctx, ctx["out"])
         # No profile list at all: the engine then takes every outline and treats a loop inside
         # another as its hole, which is what keeps the insides of a, e and o open. Naming
         # "all" fills them (the family sign came out 2.6 % too heavy).
@@ -585,12 +596,8 @@ def profiles_param(step, ctx):
     return pts or "all"
 
 
-def text_outline(prof, step, ctx, out):
-    """Draw a sketch text as the outline curves Fusion made of it, in a sketch of its own.
-
-    The words and the font are in the timeline too, but an outline is the same shape on any
-    machine with any fonts. The text is then geometry, not editable text.
-    """
+def _find_text(prof, ctx):
+    """The sketch text a text profile stands for, or None."""
     sk = (ctx.get("sketch_recs") or {}).get(prof.get("sketch")) or {}
     texts = sk.get("texts") or []
     text = next((t for t in texts if t.get("token") == prof.get("text_token")), None)
@@ -600,6 +607,138 @@ def text_outline(prof, step, ctx, out):
         # words find it when only one text of the sketch has them
         same = [t for t in texts if prof.get("text") is not None and t.get("text") == prof.get("text")]
         text = same[0] if len(same) == 1 else None
+    return text
+
+
+def _glyph_box(text):
+    """Where Fusion's letters lie in the sketch: [[x0, y0], [x1, y1]], from the outline if
+    there is one (sketch coordinates, as text_outline draws it), else the recorded box."""
+    pts = []
+    for c in text.get("outline") or []:
+        for k in ("start", "end"):
+            if c.get(k):
+                pts.append(c[k][:2])
+        if c.get("center") and c.get("radius_mm"):
+            r = c["radius_mm"]
+            pts += [[c["center"][0] - r, c["center"][1] - r], [c["center"][0] + r, c["center"][1] + r]]
+        pts += [q[:2] for q in c.get("samples") or []]
+    if not pts and text.get("bbox_mm"):
+        b = text["bbox_mm"]
+        pts = [b[0][:2], b[1][:2]]
+    if not pts:
+        return None
+    return [
+        [min(p[0] for p in pts), min(p[1] for p in pts)],
+        [max(p[0] for p in pts), max(p[1] for p in pts)],
+    ]
+
+
+def _text_params(text):
+    """sketch.text's words, font, height and style for a Fusion text, without its place."""
+    style = text.get("style") or 0
+    params = {"text": text.get("text"), "height": text.get("height_mm"), "font": text.get("font")}
+    if style & 1:
+        params["bold"] = True
+    if style & 2:
+        params["italic"] = True
+    return params
+
+
+def _probe_text_box(params, ctx):
+    """The box of SolidCraft's letters for this text placed at [0, 0] (left, baseline), or None.
+
+    16 Dec: built once in the CLI. Fusion places a text by its frame, SolidCraft by capital
+    height and baseline; digits are lower than capitals, so placing by a computed point left
+    them 0.18 mm off. Measuring the letters once and moving them onto Fusion's box is exact."""
+    cache = ctx.setdefault("text_probe", {})
+    key = json.dumps(params, sort_keys=True)
+    if key in cache:
+        return cache[key]
+    cache[key] = None
+    cli = ctx.get("cli")
+    if not cli:
+        return None
+    import tempfile
+
+    cmds = [
+        {"command": "sketch.create", "params": {"plane": "XY", "name": "T"}},
+        {
+            "command": "sketch.text",
+            "params": dict(params, at=[0, 0], align="left", vertical_align="baseline"),
+        },
+        {"command": "sketch.finish", "params": {}},
+        {"command": "solid.extrude", "params": {"sketch": "T", "distance": 1, "operation": "new"}},
+    ]
+    fd, tmp = tempfile.mkstemp(suffix=".json")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump({"commands": cmds}, fh)
+        p = subprocess.run(
+            [cli, "eval", tmp],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=120,
+            cwd=os.path.dirname(cli) or None,
+        )
+        boxes = [b.get("bbox") for b in json.loads(p.stdout).get("bodies") or [] if b.get("bbox")]
+        if boxes:
+            cache[key] = [
+                [min(b["min"][0] for b in boxes), min(b["min"][1] for b in boxes)],
+                [max(b["max"][0] for b in boxes), max(b["max"][1] for b in boxes)],
+            ]
+    except Exception:
+        cache[key] = None
+    finally:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+    return cache[key]
+
+
+def text_native(prof, step, ctx, out):
+    """A sketch text as SolidCraft text (sketch.text): the words stay editable and the height
+    follows its parameter, as in Fusion. 16 Dec, Jakob: preferred over the outline; the outline
+    stays as the way back (text_outline) when the letters do not come out as Fusion's.
+
+    Placed so that SolidCraft's letters cover the box Fusion's letters cover (_probe_text_box),
+    at the same size: a text whose letters differ in size from Fusion's is refused here."""
+    text = _find_text(prof, ctx)
+    spec = (ctx.get("plane_specs") or {}).get(prof.get("sketch"))
+    if not text or not spec or not text.get("text") or not text.get("font") or not text.get("height_mm"):
+        raise Skip("sketch text: words, font or height not recorded")
+    if text.get("h_flip") or text.get("v_flip"):
+        raise Skip("sketch text is mirrored")
+    want = _glyph_box(text)
+    params = _text_params(text)
+    have = _probe_text_box(params, ctx)
+    if not want or not have:
+        raise Skip("sketch text: SolidCraft could not set it (font not installed?)")
+    for k in (0, 1):
+        a, b = want[1][k] - want[0][k], have[1][k] - have[0][k]
+        if abs(a - b) > max(0.02 * a, 0.05):
+            raise Skip(f"sketch text comes out {b:.2f} mm instead of {a:.2f} mm")
+    at = [round(want[0][k] - have[0][k], 6) for k in (0, 1)]
+    if text.get("height_expression"):
+        params["height"] = text["height_expression"]
+    name = sketch_name("{} text".format(prof.get("sketch") or "Sketch"), ctx)
+    out.append({"command": "sketch.create", "params": {"plane": spec, "name": name}})
+    out.append(
+        {"command": "sketch.text", "params": dict(params, at=at, align="left", vertical_align="baseline")}
+    )
+    ctx["use_sketch"] = name
+    ctx["text_native"] = True
+
+
+def text_outline(prof, step, ctx, out):
+    """Draw a sketch text as the outline curves Fusion made of it, in a sketch of its own.
+
+    The words and the font are in the timeline too, but an outline is the same shape on any
+    machine with any fonts. The text is then geometry, not editable text.
+    """
+    text = _find_text(prof, ctx)
     spec = (ctx.get("plane_specs") or {}).get(prof.get("sketch"))
     if not text or not spec or not text.get("outline"):
         raise Skip("sketch text has no recorded outline")

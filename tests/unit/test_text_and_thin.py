@@ -36,3 +36,34 @@ class ThinBody(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NativeText(unittest.TestCase):
+    TEXT = {"token": "A", "text": "50", "font": "Helvetica", "height_mm": 7.0, "height_expression": "w - 3 mm",
+            "style": 0, "bbox_mm": [[19.937, 1.002, 0.0], [30.063, 8.012, 0.0]]}
+
+    def ctx(self, probe):
+        import json
+
+        from f2s.translate.sketch import _text_params
+
+        key = json.dumps(_text_params(self.TEXT), sort_keys=True)
+        return {"sketch_recs": {"S": {"texts": [self.TEXT]}}, "plane_specs": {"S": "XY"}, "text_probe": {key: probe}}
+
+    def test_letters_moved_onto_fusions_box(self):
+        from f2s.translate.sketch import text_native
+
+        ctx, out = self.ctx([[0.3, -0.18], [10.43, 6.83]]), []
+        text_native({"sketch": "S", "text_token": "A", "text": "50"}, {}, ctx, out)
+        p = out[1]["params"]
+        self.assertEqual(out[1]["command"], "sketch.text")
+        self.assertEqual(p["height"], "w - 3 mm")
+        self.assertAlmostEqual(p["at"][0], 19.637)
+        self.assertAlmostEqual(p["at"][1], 1.182)
+        self.assertTrue(ctx["text_native"])
+
+    def test_letters_of_another_size_are_refused(self):
+        from f2s.translate.sketch import text_native
+
+        with self.assertRaises(Skip):
+            text_native({"sketch": "S", "text_token": "A", "text": "50"}, {}, self.ctx([[0, 0], [12.0, 7.0]]), [])

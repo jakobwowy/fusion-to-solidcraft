@@ -566,6 +566,8 @@ def translate(doc, with_constraints=False, cli=None):
         failed_cmds = None
         # what stands before this step: a frozen state undoes the step, and then only these exist
         ctx["built_before"] = ctx.get("built")
+        names_before, groups_before = ctx.get("names"), ctx.get("groups")
+        ctx.pop("text_native", None)
         detail = {}
         checked_now = False
         try:
@@ -685,6 +687,45 @@ def translate(doc, with_constraints=False, cli=None):
                     }
                     if not ok:
                         rec["lockstep"]["why"] = explain_mismatch(fb, built, names, groups)
+        native_text = ctx.pop("text_native", None)
+        if native_text and rec.get("status") == "translated" and (rec.get("lockstep") or {}).get("ok", True):
+            rec["text_as"] = "text"
+        if (
+            cli
+            and native_text
+            and (rec.get("status") == "build-failed" or (rec.get("lockstep") and not rec["lockstep"]["ok"]))
+        ):
+            # 16 Dec: the SolidCraft text did not come out as Fusion's letters: the outline instead
+            tried = (rec.get("reason") or "letters do not match Fusion's")[:200]
+            del cmds[mark:]
+            ctx.update(built=ctx.get("built_before"), names=names_before, groups=groups_before, out=cmds)
+            ctx["text_outline_only"] = True
+            try:
+                handler(step, cmds, ctx)
+                built, err = lockstep(cli, cmds)
+            except Skip as e:
+                built, err = None, str(e)
+            finally:
+                ctx.pop("text_outline_only", None)
+            fb = step.get("bodies_after")
+            if err or not isinstance(fb, list):
+                del cmds[mark:]
+                rec.update(status="build-failed", reason=err or tried)
+            else:
+                fb = _without_lost([b for b in fb if b.get("solid") is not False])
+                names, ok, groups = match_bodies(fb, built)
+                ctx.update(built=built, names=names, groups=groups)
+                rec.pop("reason", None)
+                rec.update(
+                    status="translated",
+                    commands=len(cmds) - mark,
+                    text_as="outline",
+                    text_native_tried=tried,
+                    lockstep={"fusion_bodies": len(fb), "built_bodies": len(built), "matched": names.matched, "ok": ok},
+                )
+                if not ok:
+                    rec["lockstep"]["why"] = explain_mismatch(fb, built, names, groups)
+                checked_now = True
         if cli and (
             rec.get("status") in ("untranslated", "build-failed", "error")
             or (rec.get("lockstep") and not rec["lockstep"]["ok"])

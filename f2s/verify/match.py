@@ -5,7 +5,7 @@ import re
 import threading
 
 from f2s.config import ARTEFACT_BODY_MM3, BODY_VOLUME_FLOOR_MM3, IMPORT_VOLUME_TOL
-from f2s.state import import_lost, vol_offset
+from f2s.state import import_lost, omit_offset, vol_offset
 from f2s.verify.session import _cli_json
 
 
@@ -19,12 +19,30 @@ class Names(dict):
     artefacts = ()  # Fusion bodies left unpaired because they are too small to be real
 
 
+_strict = threading.local()
+
+
+class strict:
+    """Within it, bodies are compared without allowing for features left out (omit_offset)."""
+
+    def __enter__(self):
+        _strict.on = True
+
+    def __exit__(self, *exc):
+        _strict.on = False
+
+
 def _sv(sb):
-    """A rebuilt body's volume, less the measuring difference noted when it came from Fusion."""
+    """A rebuilt body's volume, less the measuring difference noted when it came from Fusion
+    and (outside `strict`) less what a left-out cosmetic feature would have changed."""
     v = sb.get("volume_mm3")
     if v is None:
         return None
-    return v - (vol_offset.get(threading.get_ident()) or {}).get(sb.get("name"), 0.0)
+    tid = threading.get_ident()
+    v -= (vol_offset.get(tid) or {}).get(sb.get("name"), 0.0)
+    if not getattr(_strict, "on", False):
+        v -= (omit_offset.get(tid) or {}).get(sb.get("name"), 0.0)
+    return v
 
 
 def match_bodies(fusion, built, fresh=()):

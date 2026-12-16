@@ -16,15 +16,89 @@ from f2s.geometry.vec import dot
 from f2s.model.load import disambiguate_bodies, expand_linked, saved_marker
 from f2s.model.values import CM_UNITS, UNITS, order_parameters
 from f2s.report import write_design_report
-from f2s.state import import_lost, lockstep_snaps, lockstep_stats, lockstep_timeline, vol_offset
+from f2s.state import import_lost, lockstep_snaps, lockstep_stats, lockstep_timeline, omit_offset, vol_offset
 from f2s.translate.joint import carry_nested
 from f2s.translate.registry import HANDLERS
 from f2s.verify import cache
 from f2s.verify.frozen import use_frozen_state
 from f2s.verify.grade import verify
 from f2s.verify.lockstep import lockstep
-from f2s.verify.match import _without_lost, explain_mismatch, match_bodies
+from f2s.verify.match import _without_lost, explain_mismatch, match_bodies, strict
 from f2s.verify.session import PrefixRunner, _cli_json, drop_checkpoints, end_session
+
+
+def _omit_cosmetic(step, failed_cmds, ctx, rec):
+    """16 Dec: a fillet or chamfer the kernel cannot build is left out instead of frozen when it
+    changes little in Fusion (below COSMETIC_OMIT_PCT of each body's volume). Freezing replaces
+    the bodies with Fusion's geometry and so makes their whole history ineffective (small
+    corpus: 41 such steps made 130 translated steps ineffective, 31 of them below 1 %). The
+    bodies' volume differences are noted (omit_offset), so later checks allow for the missing
+    edge; the final comparison is still made strictly as well. The record keeps what is needed
+    to add the feature later (its commands, Fusion's change, the kernel's words).
+    -> True when the step was left out
+    """
+    from f2s.report import classify
+
+    category = classify(rec.get("reason") or "")[0]
+    if category not in ("kernel-limit", "kernel-error", "edge-selection"):
+        return False
+    after = step.get("bodies_after")
+    before = ctx.get("fusion_bodies")
+    built = ctx.get("built")
+    names = ctx.get("names") or {}
+    if not isinstance(after, list) or not before or built is None:
+        return False
+    after = _without_lost([b for b in after if b.get("solid") is not False])
+    by_name = {}
+    for b in before:
+        by_name.setdefault(b.get("name"), []).append(b)
+    changes = []
+    for b in after:
+        olds = by_name.get(b.get("name")) or []
+        if len(olds) != 1:
+            if any(o.get("volume_mm3") == b.get("volume_mm3") for o in olds):
+                continue
+            return False  # a new body, or namesakes that cannot be told apart
+        o = olds[0]
+        dv = (b.get("volume_mm3") or 0.0) - (o.get("volume_mm3") or 0.0)
+        if abs(dv) < 1e-9 and o.get("faces") == b.get("faces"):
+            continue
+        if not o.get("volume_mm3") or abs(dv) > config.COSMETIC_OMIT_PCT / 100.0 * o["volume_mm3"]:
+            return False
+        if b.get("name") not in names:
+            return False
+        changes.append((b, names[b.get("name")], dv))
+    if not changes:
+        return False
+    off = omit_offset.setdefault(threading.get_ident(), {})
+    if category == "edge-selection" and not any(r in off for _b, r, _dv in changes):
+        # an edge pick that finds no single edge is the translator's to fix; only after a
+        # feature left out on the same body (its edges are not there to pick) is it left out too
+        return False
+    saved = dict(off)
+    for _b, rebuilt, dv in changes:
+        off[rebuilt] = off.get(rebuilt, 0.0) - dv  # the rebuild keeps what Fusion took away
+    names2, ok, groups2 = match_bodies(after, built)
+    if not ok:
+        off.clear()
+        off.update(saved)
+        return False
+    ctx["names"], ctx["groups"] = names2, groups2
+    rec.update(
+        status="omitted",
+        omitted_because=rec.pop("reason", None),
+        omitted_after_omission=category == "edge-selection" or None,
+        omitted={
+            "commands": failed_cmds,
+            "bodies": [{"fusion": b.get("name"), "rebuilt": r, "volume_mm3": round(dv, 4)} for b, r, dv in changes],
+            "volume_pct": round(
+                max(100.0 * abs(dv) / max(abs((by_name[b.get("name")][0].get("volume_mm3") or 1.0)), 1e-9)
+                    for b, _r, dv in changes), 4
+            ),
+        },
+        lockstep={"fusion_bodies": len(after), "built_bodies": len(built), "matched": names2.matched, "ok": True},
+    )
+    return True
 
 
 def _same_bodies(a, b):
@@ -375,6 +449,7 @@ def translate(doc, with_constraints=False, cli=None):
         "schema": doc.get("schema"),
     }
     vol_offset[threading.get_ident()] = {}
+    omit_offset[threading.get_ident()] = {}
     import_lost[threading.get_ident()] = []
 
     # Fusion's auto-named model parameters ("d4") are driven by features, not set by hand, so
@@ -476,6 +551,7 @@ def translate(doc, with_constraints=False, cli=None):
 
         handler = None if st0.get("mesh_base") else HANDLERS.get(kind)
         mark = len(cmds)
+        failed_cmds = None
         # what stands before this step: a frozen state undoes the step, and then only these exist
         ctx["built_before"] = ctx.get("built")
         detail = {}
@@ -510,6 +586,8 @@ def translate(doc, with_constraints=False, cli=None):
             if err and kind in ("FilletFeature", "ChamferFeature"):
                 built, err = _retry_edges(cli, cmds, mark, built, err, rec)
             if err:
+                if kind in ("FilletFeature", "ChamferFeature"):
+                    failed_cmds = cmds[mark:]  # what a left-out cosmetic feature would add later
                 del cmds[mark:]
                 rec.update(status="build-failed", reason=err)
                 if kind == "Sketch":
@@ -583,6 +661,8 @@ def translate(doc, with_constraints=False, cli=None):
             before_freeze = rec.get("lockstep")
             if _drop_if_no_effect_in_fusion(step, cmds, mark, ctx, cli, rec):
                 checked_now = True
+            elif failed_cmds and _omit_cosmetic(step, failed_cmds, ctx, rec):
+                checked_now = True
             elif use_frozen_state(step, cmds, mark, ctx, cli, rec):
                 checked_now = True
                 # what the rebuilt step got wrong, before Fusion's state replaced it
@@ -637,6 +717,28 @@ def translate(doc, with_constraints=False, cli=None):
         edit = editability(doc.get("timeline") or [], steps)
     except Exception as e:
         edit = {"error": f"{type(e).__name__}: {e}"}
+    omitted = [x for x in steps if x.get("status") == "omitted"]
+
+    def _final_ok(strict_check):
+        def check():
+            return bool(
+                    ctx.get("built") is not None
+                    and ctx.get("fusion_bodies")
+                    and not (rolled and "features_kept" not in rolled)
+                    and (
+                        match_bodies(ctx["fusion_bodies"], ctx["built"])[1]
+                        # 15 Dec (X-Belt-Tensioner): a Snapshot as the last step was recorded with the
+                        # assembly in its saved position, 20 mm off; the design itself ends where the
+                        # rebuild does. Fusion's final bodies are the design's end state.
+                        or _matches_final(doc, ctx["built"])
+                    )
+                )
+
+        if strict_check:
+            with strict():
+                return check()
+        return check()
+
     report = {
         "editability": edit,
         "lockstep_steps": len(checked),
@@ -663,18 +765,10 @@ def translate(doc, with_constraints=False, cli=None):
         # too. With hidden bodies the last body comparison is the judge, not the volume.
         "fusion_hidden_bodies": sum(1 for b in ctx.get("fusion_bodies") or [] if b.get("visible") is False),
         # The last step's bodies are the design's final state only with the marker at the end.
-        "final_bodies_match": bool(
-            ctx.get("built") is not None
-            and ctx.get("fusion_bodies")
-            and not (rolled and "features_kept" not in rolled)
-            and (
-                match_bodies(ctx["fusion_bodies"], ctx["built"])[1]
-                # 15 Dec (X-Belt-Tensioner): a Snapshot as the last step was recorded with the
-                # assembly in its saved position, 20 mm off; the design itself ends where the
-                # rebuild does. Fusion's final bodies are the design's end state.
-                or _matches_final(doc, ctx["built"])
-            )
-        ),
+        # 16 Dec: compared strictly, without allowing for cosmetic features left out
+        "final_bodies_match": _final_ok(strict_check=True),
+        "final_match_except_omitted": _final_ok(strict_check=False) if omitted else None,
+        "steps_omitted": len(omitted),
         "body_names_shared_across_components": shared_names,
         "steps": steps,
     }

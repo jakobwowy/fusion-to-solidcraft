@@ -17,6 +17,7 @@ OUTCOME = {
     "untranslated": "not converted",
     "skipped": "left out",
     "no-effect": "left out, changes nothing in Fusion",
+    "omitted": "left out (cosmetic, the kernel cannot build it), to be added later",
 }
 
 # (category, test on the raw reason, plain explanation); the first that matches wins
@@ -98,6 +99,7 @@ _LIMIT = re.compile(r"limits the radius to ([0-9.]+) mm|largest distance that fi
 def raw_reason(step):
     return (
         step.get("frozen_because")
+        or step.get("omitted_because")
         or step.get("reason")
         or step.get("not_translated_because")
         or step.get("left_out")
@@ -172,11 +174,13 @@ def design_report(cov):
     )
     fm = cov.get("final_bodies_match")
     if fm is not None:
-        lines.append(
-            "Final bodies: {}.".format(
-                "match Fusion" if fm else "do not match Fusion (see the steps below and the coverage file)"
+        if not fm and cov.get("final_match_except_omitted"):
+            state = "match Fusion except for the {} cosmetic feature(s) left out below".format(
+                cov.get("steps_omitted")
             )
-        )
+        else:
+            state = "match Fusion" if fm else "do not match Fusion (see the steps below and the coverage file)"
+        lines.append("Final bodies: {}.".format(state))
     lines.append("")
     if not major:
         lines.append("Every step that changes the model was converted.")
@@ -238,7 +242,7 @@ def run_report(reports):
                 total - len(steps),
                 total,
                 len(steps),
-                "yes" if fm else ("no" if fm is not None else "–"),
+                "yes" if fm else ("all but left-out edges" if r.get("final_match_except_omitted") else ("no" if fm is not None else "–")),
             )
         )
         for s in steps:

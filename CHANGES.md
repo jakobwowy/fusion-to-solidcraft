@@ -289,6 +289,16 @@ Which designs are read:
   volume difference). `tests/corpus/rank.py OUT` groups a run's open steps by cause and orders them by effect times
   count (steps + ineffective steps + a weight per falsified final result). Small corpus: 72 of 76 final results match,
   631 of 891 steps with an effect stay editable (71 %).
+- Cosmetic features left out instead of frozen (16 Dec). A fillet or chamfer SolidCraft's kernel cannot build, which
+  changes each body's volume in Fusion by less than 1 % (`CROSSLINK_COSMETIC_OMIT_PCT`), gets status `omitted`
+  instead of taking Fusion's geometry: freezing replaced the bodies and made their whole history ineffective. Each
+  body's volume difference is noted (`omit_offset`), so later step checks allow for the missing edge; a later
+  fillet or chamfer on the same body whose edge pick then finds no single edge is left out as well. The record keeps
+  the commands, Fusion's change and the kernel's words for adding the feature later. The final comparison is made
+  strictly (`final_bodies_match`) and allowing for the features left out (`final_match_except_omitted`); the reports
+  say "match except for the cosmetic features left out". `regress.py diff` counts fewer editable steps as worse and
+  notes a strict-only final difference. Small corpus: 21 steps left out, editable steps 631 -> 717 of 891 (80 %),
+  12 designs more editable and none less, 72 final results still match allowing for the left-out edges.
 
 ## Documentation
 

@@ -9,6 +9,11 @@
 vol_offset = {}
 
 
+# 16 Dec: what a cosmetic fillet or chamfer left out (it failed in SolidCraft's kernel) changes
+# in a body: thread id -> {rebuilt body name: SolidCraft volume minus Fusion volume}. Later checks
+# allow for it as for vol_offset; the final comparison is made with and without it.
+omit_offset = {}
+
 lockstep_timeline = {}  # thread id -> SolidCraft's timeline of the last successful build
 lockstep_snaps = {}  # thread id -> the last builds: [(commands, bodies as measured, features per body)]
 lockstep_stats = {}  # thread id -> {"full": n, "fast": n, "measured": bodies measured on the fast path}

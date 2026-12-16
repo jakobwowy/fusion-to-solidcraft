@@ -54,6 +54,9 @@ DEFAULT_CLI = find_cli()
 SPLINE_POINTS = 33  # fit points drawn per spline (the timeline holds up to 400 samples)
 LOCKSTEP_TIMEOUT_S = 300  # one build of the script so far (the step-by-step check)
 VERIFY_TIMEOUT_S = 300  # the final build of the whole script; both set by --verify-timeout
+# 16 Dec: a fillet or chamfer the kernel cannot build is left out instead of frozen when it
+# changes each body's volume in Fusion by less than this many percent (see _omit_cosmetic).
+COSMETIC_OMIT_PCT = float(os.environ.get("CROSSLINK_COSMETIC_OMIT_PCT", "1.0"))
 IMPORT_VOLUME_TOL = 5e-3  # pairing a body straight out of Fusion's state file
 
 

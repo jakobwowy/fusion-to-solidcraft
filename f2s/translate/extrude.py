@@ -190,12 +190,18 @@ def _target_point(step, ctx, to):
     return to
 
 
-def _targets(step, ctx):
+def _targets(step, ctx, twins=False):
     """The rebuild's names of the bodies Fusion's join, cut or intersect worked on, or None.
 
     Without targets SolidCraft takes every body the tool touches; Fusion takes the bodies
     chosen in the feature. A lid joined beside the body it rests on was merged into both.
     Only when every recorded body has exactly one counterpart, else the engine decides.
+
+    twins (holes only): a body of a component placed more than once has twins of its name and
+    component, and Fusion's feature in that component works on all of them. 16 Dec
+    (MFT-Table-SchulladenFrontenGriffFrässung Bohrung1): without targets the hole went into
+    another drawer front lying in the same place. Then every rebuilt twin is a target; a hole
+    drills only where it meets one.
     """
     x = step.get("x") or {}
     bs = x.get("bodies") or []
@@ -205,7 +211,20 @@ def _targets(step, ctx):
     names, groups, out = ctx.get("names") or {}, ctx.get("groups") or {}, []
     for b in bs:
         n = b.get("name")
-        if sum(1 for f in fusion if f.get("name") == n) != 1 or n in groups or not names.get(n):
+        same = [i for i, f in enumerate(fusion) if f.get("name") == n]
+        if twins and len(same) > 1 and n not in groups:
+            comps = {fusion[i].get("component") for i in same}
+            if comps != {b.get("component")}:
+                return None
+            from f2s.translate.context import rebuilt_of
+
+            try:
+                for i in same:
+                    out.extend(sb for sb in rebuilt_of(i, fusion, ctx) if sb not in out)
+            except Skip:
+                return None
+            continue
+        if len(same) != 1 or n in groups or not names.get(n):
             return None
         out.append(names[n])
     return out if len(set(out)) == len(out) else None

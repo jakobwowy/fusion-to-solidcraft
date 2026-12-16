@@ -309,6 +309,16 @@ Which designs are read:
   change with it). As recorded and closing the gap it counts as translated, otherwise `approximated` with how;
   180 engine seconds per design, edge by edge up to 60 edges. Small corpus: of 21, 15 approximated, 6 still open
   (with their tries in the coverage file); final results matching exactly 65 -> 69 of 76.
+- Joints into a linked design (16 Dec). A joint of the assembly can move a placement inside a linked design
+  (MFT-Table-SchulladenFrontenGriffFrässung: `VacuumPod:1+RechteckigmitEndstop:1`, the end stop with its screws).
+  The extractor lists no placements inside linked designs, so such a joint had no recorded move and counted as
+  "holds what is in place" while Fusion's bodies moved by up to 157 mm. When Fusion's state of the step names
+  changed bodies, the joint is now left to that state (frozen) instead. The real fix is an extractor that records
+  those placements; until then the position is right, the joint is not editable.
+- Holes into a component placed more than once (16 Dec). Fusion drills every placement's twin; without targets the
+  rebuild drilled whatever body lay in the place, here another drawer front in the same spot. Holes now target every
+  rebuilt twin of the recorded body when all twins belong to its component. MFT-Table: lockstep matches 35 -> 42,
+  final bodies paired 20 -> 39 of 43; editable steps 21 -> 15 (the three joints).
 
 ## Documentation
 

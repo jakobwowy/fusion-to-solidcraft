@@ -116,6 +116,16 @@ def emit_joint(step, out, ctx):
     if moved is None:
         if (ctx.get("schema") or 0) < 30:
             raise Skip("where the joint put the placements was not recorded (extract schema < 30)")
+        st = step.get("state_step") or {}
+        if st.get("bodies") and not st.get("unchanged"):
+            # 16 Dec (MFT-Table-SchulladenFrontenGriffFrässung, Starr 1-3): the joint moves a
+            # placement inside a linked design (VacuumPod:1+RechteckigmitEndstop:1), which the
+            # extractor before 16 Dec did not list, yet Fusion's bodies moved. Not "nothing
+            # moved": leave it to Fusion's state of this step.
+            raise Skip(
+                "the joint moved bodies, but not a placement the extractor recorded"
+                " (one inside a linked design)"
+            )
         return {"moved": 0}  # nothing moved: the joint only holds what is already in place
     fusion = ctx.get("fusion_bodies") or []
     stayed = _stayed(fusion, step.get("bodies_after"))

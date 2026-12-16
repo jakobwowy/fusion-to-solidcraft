@@ -363,6 +363,9 @@ Which designs are read:
   regress notes held-back designs, rank lists them apart. Whole hub: 8 of 82 designs held back (small corpus 5:
   Absaugsystem, MFC-CNC-StoppButton, MFT-CNC-X-Belt-Tensioner, MFT-Table-SchulladenFrontenGriffFrässung,
   SchubladenModularSchrank).
+- `tools/fusion_update_links.py` (16 Dec): Fusion script that takes the latest version of every stale linked
+  design, recomputes and saves only when no fault is new and fewer links are stale. It saved nothing in the
+  small corpus: in MFT-CNC-TopControlBox and Absaugsystem the update broke a joint, so Jakob repaired those by hand.
 
 ## Documentation
 

@@ -42,7 +42,7 @@ _RULES = [
     ),
     (
         "edge-selection",
-        re.compile(r"equally near \d+ edges|is smooth|tangentially"),
+        re.compile(r"equally near \d+ edges|is smooth|tangentially|no edge at \[|is where \d+ edges meet"),
         "the edge picked from Fusion does not identify one sharp edge in SolidCraft",
     ),
     (
@@ -171,7 +171,11 @@ def _repair_lines(rep):
         state = "error" if "Error" in (f.get("state") or "") else "warning"
         out.append("- step {} {}: {} in Fusion: {}".format(f.get("index"), f.get("name"), state, msg[:160]))
     for link in rep.get("out_of_date_links") or []:
-        out.append("- linked design {} is not at its latest version (placed: v{})".format(link.get("name"), link.get("version")))
+        out.append(
+            "- linked design {} is not at its latest version (placed: v{})".format(
+                link.get("name"), link.get("version")
+            )
+        )
     return out
 
 
@@ -180,18 +184,21 @@ def design_report(cov):
     rep = cov.get("fusion_repair_first")
     if rep:
         # 16 Dec, Jakob: a design Fusion shows faults in is repaired there first, not migrated
-        return "\n".join(
-            [
-                "# Conversion report: {}".format(cov.get("design") or cov.get("stem") or "?"),
-                "",
-                "Not migrated: Fusion itself shows faults in this design (checked {}). Repair them in".format(
-                    rep.get("checked") or "?"
-                ),
-                "Fusion, save, extract the design again, then convert it.",
-                "",
-                *_repair_lines(rep),
-            ]
-        ) + "\n"
+        return (
+            "\n".join(
+                [
+                    "# Conversion report: {}".format(cov.get("design") or cov.get("stem") or "?"),
+                    "",
+                    "Not migrated: Fusion itself shows faults in this design (checked {}). Repair them in".format(
+                        rep.get("checked") or "?"
+                    ),
+                    "Fusion, save, extract the design again, then convert it.",
+                    "",
+                    *_repair_lines(rep),
+                ]
+            )
+            + "\n"
+        )
     total = cov.get("steps_total") or len(cov.get("steps") or [])
     steps = open_steps(cov)
     major = [s for s in steps if s["status"] not in ("skipped", "no-effect")]
@@ -209,7 +216,9 @@ def design_report(cov):
                 cov.get("steps_omitted")
             )
         else:
-            state = "match Fusion" if fm else "do not match Fusion (see the steps below and the coverage file)"
+            state = (
+                "match Fusion" if fm else "do not match Fusion (see the steps below and the coverage file)"
+            )
         lines.append("Final bodies: {}.".format(state))
     lines.append("")
     if not major:
@@ -275,7 +284,13 @@ def run_report(reports):
                 total - len(steps),
                 total,
                 len(steps),
-                "yes" if fm else ("all but left-out edges" if r.get("final_match_except_omitted") else ("no" if fm is not None else "–")),
+                "yes"
+                if fm
+                else (
+                    "all but left-out edges"
+                    if r.get("final_match_except_omitted")
+                    else ("no" if fm is not None else "–")
+                ),
             )
         )
         for s in steps:

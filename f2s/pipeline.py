@@ -16,7 +16,16 @@ from f2s.geometry.vec import dot
 from f2s.model.load import disambiguate_bodies, expand_linked, saved_marker
 from f2s.model.values import CM_UNITS, UNITS, order_parameters
 from f2s.report import write_design_report
-from f2s.state import import_lost, lockstep_snaps, lockstep_stats, lockstep_timeline, omit_offset, vol_offset
+from f2s.state import (
+    import_lost,
+    lockstep_snaps,
+    lockstep_stats,
+    lockstep_timeline,
+    omit_extent,
+    omit_extent_tol,
+    omit_offset,
+    vol_offset,
+)
 from f2s.translate.joint import carry_nested
 from f2s.translate.registry import HANDLERS
 from f2s.verify import cache
@@ -25,6 +34,61 @@ from f2s.verify.grade import verify
 from f2s.verify.lockstep import lockstep
 from f2s.verify.match import _without_lost, explain_mismatch, match_bodies, strict
 from f2s.verify.session import PrefixRunner, _cli_json, drop_checkpoints, end_session
+
+
+def _match_inheriting(fb, built, ctx, rec):
+    """match_bodies, and when that fails, once more with left-out features handed on to copies.
+
+    17 Dec (Makita's Spiegeln1, MFT-Table's second drawer front, Kabeldurchführung's component
+    mirror): a body copied after a cosmetic feature was left out lacks it as well, but only the
+    original had the allowance (omit_offset, omit_extent), so the copy never paired and every
+    later step fell with it. A body new in this step whose volume is that of a body with a
+    left-out feature (to a millionth) is taken as its copy: same volume allowance, and its box may
+    be off by the largest shift the feature made, in any direction (the copy may lie turned).
+    Kept only when more of Fusion's bodies pair.
+    """
+    names, ok, groups = match_bodies(fb, built)
+    if ok:
+        return names, ok, groups
+    tid = threading.get_ident()
+    off = omit_offset.setdefault(tid, {})
+    ext = omit_extent.setdefault(tid, {})
+    tol = omit_extent_tol.setdefault(tid, {})
+    old = {b.get("name"): b for b in ctx.get("built_before") or []}
+    sources = [b for n, b in old.items() if n in off]
+    if not sources:
+        return names, ok, groups
+    saved = (dict(off), dict(tol))
+    given = 0
+    for b in built:
+        n = b.get("name")
+        if n in old or n in off or b.get("volume_mm3") is None:
+            continue
+        for s in sources:
+            sv = s.get("volume_mm3")
+            # the volume alone (to a millionth): SolidCraft's mirror may merge two faces of
+            # the copy into one (Makita: 22 faces against the original's 23, same volume)
+            if sv is None:
+                continue
+            if abs(sv - b["volume_mm3"]) > 1e-6 * abs(sv) + 1e-6:
+                continue
+            sn = s.get("name")
+            shift = max((abs(v) for side in ext.get(sn, ([], [])) for v in side), default=0.0)
+            off[n] = off[sn]
+            tol[n] = shift + tol.get(sn, 0.0)
+            given += 1
+            break
+    if not given:
+        return names, ok, groups
+    names2, ok2, groups2 = match_bodies(fb, built)
+    if names2.matched <= names.matched:
+        off.clear()
+        off.update(saved[0])
+        tol.clear()
+        tol.update(saved[1])
+        return names, ok, groups
+    rec["omissions_inherited"] = rec.get("omissions_inherited", 0) + given
+    return names2, ok2, groups2
 
 
 def _omit_cosmetic(step, failed_cmds, ctx, rec):
@@ -75,13 +139,24 @@ def _omit_cosmetic(step, failed_cmds, ctx, rec):
         # an edge pick that finds no single edge is the translator's to fix; only after a
         # feature left out on the same body (its edges are not there to pick) is it left out too
         return False
-    saved = dict(off)
-    for _b, rebuilt, dv in changes:
+    ext = omit_extent.setdefault(threading.get_ident(), {})
+    saved, saved_ext = dict(off), dict(ext)
+    for b, rebuilt, dv in changes:
         off[rebuilt] = off.get(rebuilt, 0.0) - dv  # the rebuild keeps what Fusion took away
+        o = by_name[b.get("name")][0]
+        ob, nb = o.get("bbox_mm"), b.get("bbox_mm")
+        if ob and nb:
+            lo, hi = ext.get(rebuilt, ([0.0] * 3, [0.0] * 3))
+            ext[rebuilt] = (
+                [lo[k] + nb[0][k] - ob[0][k] for k in range(3)],
+                [hi[k] + nb[1][k] - ob[1][k] for k in range(3)],
+            )
     names2, ok, groups2 = match_bodies(after, built)
     if not ok:
         off.clear()
         off.update(saved)
+        ext.clear()
+        ext.update(saved_ext)
         return False
     ctx["names"], ctx["groups"] = names2, groups2
     rec.update(
@@ -468,6 +543,8 @@ def translate(doc, with_constraints=False, cli=None):
     }
     vol_offset[threading.get_ident()] = {}
     omit_offset[threading.get_ident()] = {}
+    omit_extent[threading.get_ident()] = {}
+    omit_extent_tol[threading.get_ident()] = {}
     import_lost[threading.get_ident()] = []
 
     # Fusion's auto-named model parameters ("d4") are driven by features, not set by hand, so
@@ -647,7 +724,7 @@ def translate(doc, with_constraints=False, cli=None):
                 if isinstance(fb, list):
                     checked_now = True
                     fb = _without_lost([b for b in fb if b.get("solid") is not False])
-                    names, ok, groups = match_bodies(fb, built)
+                    names, ok, groups = _match_inheriting(fb, built, ctx, rec)
                     if (
                         not ok
                         and kind.endswith("PatternFeature")
@@ -662,7 +739,11 @@ def translate(doc, with_constraints=False, cli=None):
                         from f2s.remove import remove_commands
 
                         n_rm = len(cmds)
-                        cmds.extend(remove_commands(extra, "pattern instance off at step {}".format(step.get("index"))))
+                        cmds.extend(
+                            remove_commands(
+                                extra, "pattern instance off at step {}".format(step.get("index"))
+                            )
+                        )
                         built2, err2 = lockstep(cli, cmds)
                         if err2:
                             del cmds[n_rm:]
@@ -681,7 +762,7 @@ def translate(doc, with_constraints=False, cli=None):
                             built2, err2 = lockstep(cli, cmds)
                             names2 = ok2 = groups2 = None
                             if not err2:
-                                names2, ok2, groups2 = match_bodies(fb, built2)
+                                names2, ok2, groups2 = _match_inheriting(fb, built2, ctx, rec)
                             if err2 or names2.matched <= names.matched:
                                 del cmds[n0:]
                                 rec["twins_tried"] = (err2 or "no closer to Fusion")[:200]

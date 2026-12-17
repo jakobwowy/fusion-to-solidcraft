@@ -23,7 +23,7 @@ import copy
 import re
 import threading
 
-from f2s.state import omit_offset, vol_offset
+from f2s.state import omit_extent, omit_extent_tol, omit_offset, vol_offset
 from f2s.verify import cache
 from f2s.verify.lockstep import lockstep
 
@@ -175,6 +175,8 @@ def add_omitted_later(cmds, steps, ctx, cli, only_in_place=False):
                 off[b] = left
             else:
                 off.pop(b, None)
+                (omit_extent.get(tid) or {}).pop(b, None)  # the feature is in: its box is Fusion's
+                (omit_extent_tol.get(tid) or {}).pop(b, None)
         ctx["built"] = got
         closed = all(abs(off.get(b, 0.0)) <= _CLOSED_MM3 for b in changed)
         rec["added_later"] = {
@@ -238,4 +240,3 @@ def _ladder(base, wrap, judge, cmds, cli, tries, where):
         )
     )
     return (wrap(ok_cmds), res), f"{label}, {where}"
-

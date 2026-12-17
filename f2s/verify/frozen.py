@@ -5,7 +5,7 @@ import os
 import re
 import threading
 
-from f2s.state import import_lost, lockstep_timeline, omit_offset, vol_offset
+from f2s.state import import_lost, lockstep_timeline, omit_extent, omit_extent_tol, omit_offset, vol_offset
 from f2s.translate.structure import _import_name, state_files
 from f2s.verify.lockstep import lockstep
 from f2s.verify.match import _import_losses, _sig, _without_lost, explain_mismatch, match_bodies
@@ -205,6 +205,8 @@ def use_frozen_state(step, cmds, mark, ctx, cli, rec):
                 off[pair[0]] = v - fb["volume_mm3"]
                 # Fusion's geometry holds the features left out before (16 Dec)
                 (omit_offset.get(threading.get_ident()) or {}).pop(pair[0], None)
+                (omit_extent.get(threading.get_ident()) or {}).pop(pair[0], None)
+                (omit_extent_tol.get(threading.get_ident()) or {}).pop(pair[0], None)
                 if abs(off[pair[0]]) > 1e-9:
                     rec["volume_offsets"] = rec.get("volume_offsets", 0) + 1
     rec["lockstep"] = {

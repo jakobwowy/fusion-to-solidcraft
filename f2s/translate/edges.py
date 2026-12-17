@@ -103,11 +103,26 @@ def _per_body(step, ctx, pts):
         boxes.append((names[n], bb))
     if len({sc for sc, _ in boxes}) != len(boxes):
         return None
+    # 17 Dec (Kabeldurchführung Fase5: two halves of a split, each box holding most of the
+    # other): where several boxes hold a point, the faces the feature made decide. Each lies at
+    # its edge and names its body; a point only the faces of one body hold goes to that body.
+    made = {}
+    for f in x.get("faces") or []:
+        if f.get("body") in names and f.get("bbox_mm"):
+            made.setdefault(names[f["body"]], []).append(f["bbox_mm"])
+
+    def inside(q, bb):
+        return all(bb[0][k] - 1e-3 <= q[k] <= bb[1][k] + 1e-3 for k in range(3))
+
     out = {sc: [] for sc, _ in boxes}
     for q in pts:
-        hit = [sc for sc, bb in boxes if all(bb[0][k] - 1e-3 <= q[k] <= bb[1][k] + 1e-3 for k in range(3))]
+        hit = [sc for sc, bb in boxes if inside(q, bb)]
         if not hit:
             return None
+        if len(hit) > 1:
+            by_face = [sc for sc in hit if any(inside(q, fb) for fb in made.get(sc, ()))]
+            if by_face:
+                hit = by_face
         for sc in hit:
             out[sc].append(q)
     return [(sc, p) for sc, p in out.items() if p]

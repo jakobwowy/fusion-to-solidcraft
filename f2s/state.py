@@ -14,6 +14,18 @@ vol_offset = {}
 # allow for it as for vol_offset; the final comparison is made with and without it.
 omit_offset = {}
 
+# 17 Dec: what such a left-out feature changes in a body's box (a 0.5 mm chamfer on an outer edge
+# takes 0.354 mm off the extent): thread id -> {rebuilt body name: ([dx, dy, dz] of the box's
+# min corner, [dx, dy, dz] of its max corner) as Fusion moved them}. Without it the body left
+# without the feature never paired again, and every later step of the design fell with it.
+omit_extent = {}
+
+# 17 Dec: a copy of such a body (a mirror, a further placement, a pasted body) lacks the feature
+# too, but its box may lie turned: thread id -> {rebuilt body name: mm its box may be off in any
+# direction}. Given when a body new in a step has the very volume and faces of one with a
+# left-out feature (f2s.pipeline._inherit_omissions).
+omit_extent_tol = {}
+
 lockstep_timeline = {}  # thread id -> SolidCraft's timeline of the last successful build
 lockstep_snaps = {}  # thread id -> the last builds: [(commands, bodies as measured, features per body)]
 lockstep_stats = {}  # thread id -> {"full": n, "fast": n, "measured": bodies measured on the fast path}

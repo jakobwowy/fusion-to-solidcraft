@@ -5,7 +5,7 @@ import re
 import threading
 
 from f2s.config import ARTEFACT_BODY_MM3, BODY_VOLUME_FLOOR_MM3, IMPORT_VOLUME_TOL, SURFACE_TOL_MM
-from f2s.state import import_lost, omit_offset, vol_offset
+from f2s.state import import_lost, omit_extent, omit_extent_tol, omit_offset, vol_offset
 from f2s.verify.session import _cli_json
 
 
@@ -45,6 +45,29 @@ def _sv(sb):
     return v
 
 
+def _sbox(sb):
+    """A rebuilt body's box (min, max), moved (outside `strict`) as a left-out cosmetic feature
+    moved Fusion's box (omit_extent). -> (None, None) without a box"""
+    sbb = sb.get("bbox") or {}
+    lo, hi = sbb.get("min"), sbb.get("max")
+    if not lo or not hi:
+        return None, None
+    if not getattr(_strict, "on", False):
+        d = (omit_extent.get(threading.get_ident()) or {}).get(sb.get("name"))
+        if d:
+            lo = [lo[k] + d[0][k] for k in range(3)]
+            hi = [hi[k] + d[1][k] for k in range(3)]
+    return lo, hi
+
+
+def _stol(sb):
+    """How far (mm) a rebuilt body's box may be off in any direction, outside `strict`, for a
+    left-out feature its copy lacks (omit_extent_tol)."""
+    if getattr(_strict, "on", False):
+        return 0.0
+    return (omit_extent_tol.get(threading.get_ident()) or {}).get(sb.get("name"), 0.0)
+
+
 def match_bodies(fusion, built, fresh=()):
     """Pair Fusion's bodies with the rebuild's by extent and volume. -> ({fusion: built}, ok)
 
@@ -60,10 +83,11 @@ def match_bodies(fusion, built, fresh=()):
         for sb in built:
             if sb.get("name") in used:
                 continue
-            sbb = sb.get("bbox") or {}
-            if not sbb.get("min"):
+            smin, smax = _sbox(sb)
+            if not smin:
                 continue
-            d = max(max(abs(sbb["min"][k] - bb[0][k]), abs(sbb["max"][k] - bb[1][k])) for k in range(3))
+            d = max(max(abs(smin[k] - bb[0][k]), abs(smax[k] - bb[1][k])) for k in range(3))
+            d = max(0.0, d - _stol(sb))
             sv = _sv(sb)
             if d > 1e-3 * size + 1e-3:
                 continue
@@ -107,13 +131,14 @@ def match_bodies(fusion, built, fresh=()):
         tol = 1e-3 * size + 1e-2
         best, best_d = None, None
         for sb in built:
-            sbb, sc, sv = sb.get("bbox") or {}, sb.get("center_of_mass"), _sv(sb)
-            if sb.get("name") in used or not sbb.get("min") or not sc or sv is None:
+            (smin, smax), sc, sv = _sbox(sb), sb.get("center_of_mass"), _sv(sb)
+            if sb.get("name") in used or not smin or not sc or sv is None:
                 continue
             vt = IMPORT_VOLUME_TOL if sb.get("name") in fresh else 2e-3
             if abs(sv - vol) > max(vt * abs(vol), BODY_VOLUME_FLOOR_MM3):
                 continue
-            if not all(sbb["min"][k] >= bb[0][k] - tol and sbb["max"][k] <= bb[1][k] + tol for k in range(3)):
+            t2 = tol + _stol(sb)
+            if not all(smin[k] >= bb[0][k] - t2 and smax[k] <= bb[1][k] + t2 for k in range(3)):
                 continue
             d = max(abs(sc[k] - com[k]) for k in range(3))
             # 19 Nov: Fusion's centre of mass is not exact (a lead screw nut turned 45

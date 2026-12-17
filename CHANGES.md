@@ -383,6 +383,18 @@ Which designs are read:
   (`f2s.remove`) now renames the bodies to names of their own first. GriffFrässung: final bodies match again, step
   checks 36 -> 54 of 54; a chamfer and an offset that were wrong unnoticed are now frozen (editable 24 -> 19).
   Small corpus: final match 69 -> 70 of 76.
+- Left-out cosmetic features that move a box, and their copies (17 Dec). A 0.5 mm chamfer on an outer edge takes
+  0.354 mm off a body's extent; without the chamfer the rebuilt body never paired again, the omission failed, the
+  step stayed `build-failed` and every later step fell with it (Kabeldurchführung). What Fusion's box moved is now
+  noted with the volume (`omit_extent`) and allowed for outside `strict`. A body new in a later step whose volume is
+  that of a body with a left-out feature, to a millionth, is taken as its copy (a mirror, a further placement, a
+  pasted body): it gets the same volume allowance and may lie off by the largest box shift in any direction
+  (`omit_extent_tol`), kept only when more of Fusion's bodies pair. SolidCraft's mirror can merge two faces of the
+  copy, so the face count is not compared. Edges of a fillet or chamfer over two bodies whose boxes both hold a point
+  go to the body whose faces made by the feature hold it (two halves of a split along a diagonal). "no edge at" and
+  "is where N edges meet" count as edge selection. Corpus of 89 designs (TopControlBox left out): Kabeldurchführung
+  48 -> 54 of 58 translated, MFT-Table and Makita take a fillet out of the frozen states (left out, added later),
+  CNC-SpindleControlUnit 90 -> 91; none worse.
 
 ## Documentation
 

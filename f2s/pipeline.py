@@ -672,6 +672,13 @@ def translate(doc, with_constraints=False, cli=None):
         except Exception as e:
             del cmds[mark:]
             rec.update(status="error", reason=f"{type(e).__name__}: {e}")
+        override = ctx.pop("sketch_override", None)
+        if override:
+            # 17 Dec: an earlier sketch of the same name stood in for this step (f2s.translate.sketch)
+            from f2s.translate.sketch import use_version
+
+            use_version(override[0], override[1], ctx)
+            rec["sketch_namesake"] = "earlier"
 
         # Crosslink 2026-11-15, lockstep: build after every translated step and compare with
         # what Fusion had at the same point. That names the step that goes wrong instead of
@@ -692,6 +699,9 @@ def translate(doc, with_constraints=False, cli=None):
                     nm = (step.get("sketch") or {}).get("name")
                     ctx["sketches"].discard(nm)
                     (ctx.get("sc_sketch") or {}).pop(nm, None)
+                    vers = (ctx.get("sketch_versions") or {}).get(nm)
+                    if vers:
+                        vers.pop()
             else:
                 # Which of the rebuild's features this step became: a later pattern names them.
                 tl = lockstep_timeline.get(threading.get_ident()) or []

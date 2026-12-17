@@ -263,6 +263,7 @@ def emit_sketch(step, out, ctx):
     ctx.setdefault("curve_ids", {})[sk.get("name")] = dict(ids)
     ctx.setdefault("drawn_curves", {})[sk.get("name")] = list(drawn)
     ctx.setdefault("frames", {})[sk.get("name")] = spec if isinstance(spec, dict) else PLANE_FRAMES.get(spec)
+    remember_version(sk.get("name"), ctx)
 
     extra = {}
     if ctx.get("constraints"):
@@ -356,7 +357,10 @@ def curve_bounds(curves):
             if c.get(k):
                 xs.append(c[k][0])
                 ys.append(c[k][1])
-        for q in c.get("points") or []:
+        # 17 Dec (MagnetConnection: a profile bounded by a spline and a conic lay outside the
+        # box of the lines, so its centroid was taken for model coordinates): splines and conics
+        # carry their sample points
+        for q in (c.get("points") or []) + (c.get("samples") or []):
             if q:
                 xs.append(q[0])
                 ys.append(q[1])
@@ -469,6 +473,59 @@ def target_profiles(name, ctx):
         except OSError:
             pass
     return cache[key]
+
+
+# 17 Dec: what the translation knows of a sketch, keyed by its Fusion name. Every component of
+# an assembly may have its own "Skizze1", and these maps always hold the latest one.
+SKETCH_MAPS = (
+    "sketch_recs",
+    "plane_specs",
+    "sc_sketch",
+    "fusion_frames",
+    "curve_bounds",
+    "sketch_cmds",
+    "curve_ids",
+    "drawn_curves",
+    "frames",
+)
+
+
+def remember_version(name, ctx):
+    """Keep this translated sketch, so a later feature can reach it after a namesake came."""
+    ver = {m: ctx[m][name] for m in SKETCH_MAPS if name in (ctx.get(m) or {})}
+    ctx.setdefault("sketch_versions", {}).setdefault(name, []).append(ver)
+
+
+def use_version(name, ver, ctx):
+    """Make one kept translation of a sketch the one its Fusion name stands for."""
+    for m, v in ver.items():
+        ctx.setdefault(m, {})[name] = v
+
+
+def _match_in_older_namesake(name, profs, kept, ctx):
+    """Profile indices in an earlier sketch of the same Fusion name, or None.
+
+    17 Dec (Schleifauflage45Grad: Filz's extrude takes its profile from Schleifauflage's
+    Skizze1, while Brett and Dogs each drew a Skizze1 after it): when the latest sketch of the
+    name has no region of the profile's area and centroid, the earlier ones are tried, latest
+    first. The one that has it stands for the name during this step (`sketch_override`; the
+    pipeline puts the latest back afterwards).
+    """
+    versions = (ctx.get("sketch_versions") or {}).get(name) or []
+    if len(versions) < 2:
+        return None
+    for ver in reversed(versions[:-1]):
+        use_version(name, ver, ctx)
+        ctx["use_sketch"] = ver.get("sc_sketch")
+        idx = match_profiles(profs, ctx) or (
+            match_profiles(kept, ctx) if kept and len(kept) < len(profs) else None
+        )
+        if idx:
+            ctx["sketch_override"] = (name, versions[-1])
+            return idx
+    use_version(name, versions[-1], ctx)
+    ctx["use_sketch"] = versions[-1].get("sc_sketch")
+    return None
 
 
 def match_profiles(profs, ctx):
@@ -590,6 +647,9 @@ def profiles_param(step, ctx):
             idx = match_profiles(kept, ctx)
             if idx:
                 return idx
+        idx = _match_in_older_namesake(next(iter(wanted)), profs, kept, ctx)
+        if idx:
+            return idx
     if kept and len(kept) < len(profs):
         profs = kept
     pts = [{"point": q} for q in (profile_point(p, ctx) for p in profs) if q]

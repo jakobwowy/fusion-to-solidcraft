@@ -77,6 +77,8 @@ def _emit_extrude_one(step, out, ctx):
     if "profiles" in params and params.get("operation") in ("join", "cut", "intersect"):
         tg = _targets(step, ctx, twins="one")
         if tg:
+            if params.get("operation") == "join":
+                tg += [b for b in _consumed(step, ctx) if b not in tg]
             params["targets"] = tg
     if "profiles" in params and params.get("profiles") is None:
         del params["profiles"]
@@ -94,11 +96,41 @@ def _emit_extrude_one(step, out, ctx):
             params["through_all2"] = True
         else:
             params["direction"] = "symmetric"
+    _second_side_to_object(step, params)
     d2 = expr(step.get("distance_two"))
-    if d2:
+    if d2 and "to2" not in params:
         params["distance2"] = d2
     out.append({"command": "solid.extrude", "params": params})
     return {}
+
+
+def _second_side_to_object(step, params):
+    """Two Sides with the second side "To object" (`to2`), changed in place.
+
+    17 Dec (MagnetConnection Extrusion7: both sides to a face, Extrusion6: 0 mm on one side and
+    the other to a face): the second side was left out, so the first was built alone, or a
+    zero distance was refused. The target is a point of the face Fusion's extentTwo names. A
+    first side of 0 mm leaves the second as the only one.
+    """
+    two = str(step.get("extent_type")) == "1" or step.get("two_sided") in (True, "True")
+    if not two or step.get("extent_two_definition") != "ToEntityExtentDefinition":
+        return
+    ent = prop(step, "extentTwo", "entity") or {}
+    face = ent.get("face") or {}
+    pt = face.get("point") or ent.get("point")
+    if not pt:
+        raise Skip("second side runs to an object that was not recorded")
+    off = expr(step.get("to_offset_two"))
+    off = None if _is_zero(off) else off
+    if "distance" in params and _is_zero(params["distance"]):
+        del params["distance"]
+        params["to"] = [round(v, 9) for v in pt]
+        if off:
+            params["to_offset"] = off
+        return
+    params["to2"] = [round(v, 9) for v in pt]
+    if off:
+        params["to_offset2"] = off
 
 
 def _start_offset(step, ctx, from_sketch):
@@ -263,6 +295,28 @@ def _targets(step, ctx, twins=None):
             return None
         out.append(names[n])
     return out if len(set(out)) == len(out) else None
+
+
+def _consumed(step, ctx):
+    """The rebuild's names of bodies a join took in: there before the step, gone after it.
+
+    17 Dec (MagnetConnection Extrusion7): Fusion's join merged a small body the tool touched
+    into the one it names; the feature lists only the body it changed, and with that as the
+    only target the small body stayed apart in the rebuild. Only bodies with a name of their
+    own on both sides and a counterpart.
+    """
+    after = step.get("bodies_after")
+    if not isinstance(after, list):
+        return []
+    before = ctx.get("fusion_bodies") or []
+    names, groups = ctx.get("names") or {}, ctx.get("groups") or {}
+    left = {b.get("name") for b in after}
+    count = {}
+    for b in before:
+        count[b.get("name")] = count.get(b.get("name"), 0) + 1
+    return [
+        names[n] for n, k in count.items() if k == 1 and n not in left and n not in groups and names.get(n)
+    ]
 
 
 def _through_side(step, ctx):

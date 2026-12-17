@@ -395,6 +395,15 @@ Which designs are read:
   "is where N edges meet" count as edge selection. Corpus of 89 designs (TopControlBox left out): Kabeldurchführung
   48 -> 54 of 58 translated, MFT-Table and Makita take a fillet out of the frozen states (left out, added later),
   CNC-SpindleControlUnit 90 -> 91; none worse.
+- Profiles and extrude sides (17 Dec). Every translated sketch is kept under its Fusion name
+  (`sketch_versions`); when a feature's profile is not among the regions of the latest sketch of that name, the earlier
+  ones are tried, latest first, and the one that has it stands in for that step (Schleifauflage45Grad: Filz's extrude
+  uses Schleifauflage's Skizze1, drawn before Brett's and Dogs'). Sketch bounds include the samples of splines and
+  conics: a profile bounded by them lay outside the box of the lines, so its centroid was read as model coordinates and
+  picked nothing. A second side "To object" becomes `to2` (with `to_offset2`), and a first side of 0 mm leaves the
+  second as the only one; both were left out or refused. A join also targets the bodies Fusion took in (there before
+  the step, gone after it), not only the one it names. Corpus of 89: MagnetConnection 54 -> 56 (nothing frozen),
+  Schleifauflage45Grad 16 -> 17, CNC-SpindleControlUnit 91 -> 93; none worse.
 
 ## Documentation
 

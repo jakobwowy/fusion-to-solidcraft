@@ -88,11 +88,14 @@ def twin_copies(step, fusion, built, names, ctx):
     return out
 
 
-def twin_commands(copies):
-    """The script lines for twin_copies' answer."""
+def twin_commands(copies, at=None):
+    """The script lines for twin_copies' answer. `at` (the step number) keeps the removed
+    bodies' names apart: 18 Dec (MFT-Table-SchulladenFrontenGriffFrässung), a second step with
+    twins named its stale one "stale twin #0" again, which an earlier removal still held."""
     from f2s.remove import remove_commands
 
-    cmds = remove_commands(sorted({n for s, _, _ in copies for n in s}), "stale twin")
+    why = "stale twin" if at is None else "stale twin at step {}".format(at)
+    cmds = remove_commands(sorted({n for s, _, _ in copies for n in s}), why)
     for _, src, mat in copies:
         cmds.append({"command": "solid.move", "params": {"bodies": [src], "copy": True, "matrix": mat}})
     return cmds

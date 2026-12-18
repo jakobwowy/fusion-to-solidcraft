@@ -102,5 +102,13 @@ def emit_loft(step, out, ctx):
         # Fusion joins a loft between two bodies' faces to both (KugelVentil Erhebung1: Körper4,
         # the loft and Körper6 become one body); SolidCraft would pick one target
         params["targets"] = on
+    elif params["operation"] in ("join", "cut", "intersect"):
+        # 18 Dec (AbsaugungKugelVentil, Erhebung1 in EndstückWeiblich): a join of sketch
+        # profiles without targets merged every body the loft touched, here also Rotator's case
+        from f2s.translate.extrude import _targets
+
+        tg = _targets(step, ctx, twins="one")
+        if tg:
+            params["targets"] = tg
     out.append({"command": "solid.loft", "params": params})
     return {"sections": len(sections)}

@@ -419,6 +419,15 @@ Which designs are read:
   list every edge of its chain, and the lockstep comparison decides (BeltTension Abrundung1, 3 -> 4 of 5). The four
   chamfers reported as "equally near 2 edges" were not an edge-pick fault: each follows a fillet the kernel could not
   build as Fusion did, and their points lie on that fillet's missing arcs.
+- Steps that built but not as Fusion had them (18 Dec). Edges of picked faces go without tangent propagation; where
+  the result is not Fusion's and Fusion had it on, the chamfer or fillet is tried with it on (Schleifauflage45Grad,
+  Duct-Plate, MFT-Table Fase1). A revolve whose recorded axis line is not the axis every cylinder and cone it made
+  shares takes the faces' axis, keeping the recorded sense (CNC MinenHalter Drehen1). Holes on sketch points measure
+  depth and counterbore depth from the point (measure_from: position), as Fusion does; SolidCraft measured from the
+  face first met (SchubladenVerschraubungsjig Bohrung3). A loft that joins or cuts sketch profiles gets Fusion's
+  bodies as targets (AbsaugungKugelVentil Erhebung1). Removed twins carry the step number in their names, so a second
+  step with twins does not reuse one an earlier removal holds (MFT-Table). Corpus of 89: 1791 -> 1801 translated,
+  50 -> 42 frozen, editable 1027 -> 1059 of 1210; none worse.
 
 ## Documentation
 

@@ -804,7 +804,7 @@ def translate(doc, with_constraints=False, cli=None):
                         copies = twin_copies(step, fb, built, names, ctx)
                         if copies:
                             n0 = len(cmds)
-                            cmds.extend(twin_commands(copies))
+                            cmds.extend(twin_commands(copies, step.get("index")))
                             built2, err2 = lockstep(cli, cmds)
                             names2 = ok2 = groups2 = None
                             if not err2:
@@ -816,6 +816,34 @@ def translate(doc, with_constraints=False, cli=None):
                                 built, names, ok, groups = built2, names2, ok2, groups2
                                 ctx["built"] = built
                                 rec["twins_copied"] = len(copies)
+                    if not ok and kind in ("FilletFeature", "ChamferFeature"):
+                        # 18 Dec (Schleifauflage45Grad Fase1): edges of picked faces go without
+                        # tangent propagation (f2s.translate.edges._tangent_param), but Fusion had
+                        # it on and its chain reached two tangent edges beyond the faces
+                        off = [
+                            k
+                            for k in range(mark, len(cmds))
+                            if (cmds[k].get("params") or {}).get("tangent_chain") is False
+                        ]
+                        sets = step.get("edge_sets") or []
+                        if off and sets and all(es.get("tangent_chain") is not False for es in sets):
+                            saved = [dict(cmds[k]) for k in off]
+                            for k in off:
+                                prm = dict(cmds[k]["params"])
+                                prm.pop("tangent_chain")
+                                cmds[k] = dict(cmds[k], params=prm)
+                            built2, err2 = lockstep(cli, cmds)
+                            names2 = ok2 = groups2 = None
+                            if not err2:
+                                names2, ok2, groups2 = _match_inheriting(fb, built2, ctx, rec)
+                            if err2 or names2.matched <= names.matched:
+                                for k, c in zip(off, saved):
+                                    cmds[k] = c
+                                rec["tangent_chain_on_tried"] = (err2 or "no closer to Fusion")[:200]
+                            else:
+                                built, names, ok, groups = built2, names2, ok2, groups2
+                                ctx["built"] = built
+                                rec["tangent_chain_on"] = True
                     ctx["names"] = names
                     ctx["groups"] = groups
                     rec["lockstep"] = {

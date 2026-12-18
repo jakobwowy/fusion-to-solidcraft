@@ -222,6 +222,13 @@ def emit_hole(step, out, ctx):
     tg = _targets(step, ctx, twins="all")
     if tg:
         params["targets"] = tg
+    hpd = p.get("holePositionDefinition")
+    pdef = hpd.get("type") if isinstance(hpd, dict) else None
+    if direction and pdef in ("SketchPointsHolePositionDefinition", "SketchPointHolePositionDefinition"):
+        # 18 Dec (SchubladenVerschraubungsjig Bohrung3): Fusion measures depth and counterbore
+        # depth from the sketch point; SolidCraft by default from the face the hole first meets,
+        # 3.9 mm further in where the point lies outside the body, so the counterbore went deeper
+        params["measure_from"] = "position"
     for i, pos in enumerate(positions):
         if ends:
             # Start where the hole enters the material and drill to where Fusion's stopped.

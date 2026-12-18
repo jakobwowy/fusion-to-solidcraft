@@ -28,6 +28,22 @@ def emit_extrude(step, out, ctx):
     return dict(detail, texts=len(texts))
 
 
+def _x_profile_faces(step):
+    """The profile faces as the feature's own `profile` list records them, when that list is
+    complete and holds faces only: [{"point", "body"}], else None."""
+    prof = (((step.get("x") or {}).get("props") or {}).get("profile")) or {}
+    items = prof.get("items") if isinstance(prof, dict) else None
+    if not items or prof.get("count") != len(items):
+        return None
+    out = []
+    for it in items:
+        face = it.get("face") if isinstance(it, dict) and it.get("_") == "face" else None
+        if not isinstance(face, dict) or not isinstance(face.get("point"), list):
+            return None
+        out.append({"point": face["point"], "body": face.get("body")})
+    return out
+
+
 def _emit_extrude_one(step, out, ctx):
     d = expr(step.get("distance"))
     to = step.get("to_point")
@@ -58,7 +74,14 @@ def _emit_extrude_one(step, out, ctx):
     if not step.get("profiles") and faces:
         # Crosslink 2026-11-15 (evening): the profile is a face of a body (Press Pull).
         if step.get("profile_count") and len(faces) != step["profile_count"]:
-            raise Skip("only {} of {} profile faces were recorded".format(len(faces), step["profile_count"]))
+            # 18 Dec (CNC-Steuerung Extrusion3, SCU Extrusion9): the feature's own profile list
+            # (x.profile) can hold every face when the extractor's face list missed one, or
+            # when profile_count counted the faces as one profile.
+            full = _x_profile_faces(step)
+            if full and (len(full) == step["profile_count"] or len(full) == len(faces)):
+                faces = full
+            else:
+                raise Skip("only {} of {} profile faces were recorded".format(len(faces), step["profile_count"]))
         params.update({"faces": [f["point"] for f in faces], "operation": op_of(step)})
         owners = {f.get("body") for f in faces if f.get("body")}
         if len(owners) == 1:

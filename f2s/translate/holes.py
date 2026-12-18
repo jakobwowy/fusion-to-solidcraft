@@ -47,6 +47,12 @@ def _hole_ends(x, positions, diameter, direction):
         if (f.get("surface") or {}).get("type") == "Cylinder" and f.get("bbox_mm")
     ]
     ends = []
+    # 18 Dec (TopPlate Hole1): Fusion drills nothing at a point where the material is already
+    # gone (289 points, 287 bores). Such a point is left out, but only as many as the bores
+    # Fusion is short of; any other gap still means the record is incomplete.
+    spare = max(0, len(positions) - x["face_count"]) if isinstance(x.get("face_count"), int) else 0
+    if spare and len(cyl) != x["face_count"]:
+        spare = 0
     for pos in positions:
         boxes = []
         for f in cyl:
@@ -61,6 +67,10 @@ def _hole_ends(x, positions, diameter, direction):
             boxes.append(f["bbox_mm"])
         span = range_along_axis(pos, u, k, boxes)
         if span is None or span[1] - span[0] < 1e-6:
+            if spare:
+                spare -= 1
+                ends.append(None)
+                continue
             raise Skip("hole to a face: no recorded cylinder face at one of its points")
         lo, hi = span
         at = lambda t: [round(pos[i] + (t * u[i] if i == k else 0.0), 9) for i in range(3)]
@@ -109,7 +119,9 @@ def _to_face_ends(p, x, positions, diameter, direction, kind):
         if not hits:
             raise
         return [(pos, hit) for pos, hit in zip(positions, hits)]
-    return [(a, hit) for (a, _b), hit in zip(ends, hits)] if hits else ends
+    if hits:
+        return [(e[0], hit) for e, hit in zip(ends, hits) if e]
+    return [e for e in ends if e]
 
 
 def _inside_any(pt, boxes, tol=1e-3):

@@ -911,7 +911,17 @@ def describe_any(v, depth=2):  # noqa: C901
         if n > ITEM_CAP:
             return {"_": "list", "type": t, "count": n, "skipped": "too big"}
         items = []
-        for k in range(min(n, X_CAP)):
+        cap = X_CAP
+        if n > X_CAP:
+            # 18 Dec (TopPlate Hole1, 289 dog holes): a hole's sketch points are its positions;
+            # 60 of them left the hole unbuildable. Points are small, so all of them are kept.
+            try:
+                first = v.item(0) if hasattr(v, "item") else v[0]
+                if str(getattr(first, "objectType", "")).endswith("SketchPoint"):
+                    cap = ITEM_CAP
+            except Exception:
+                pass
+        for k in range(min(n, cap)):
             try:
                 it = v.item(k) if hasattr(v, "item") else v[k]
             except Exception:
@@ -985,7 +995,10 @@ def feature_extra(ent):
             n = count_of(faces)
             x["face_count"] = n
             if n <= 400:
-                x["faces"] = [face_ref(faces.item(k)) for k in range(min(n, X_CAP))]
+                # 18 Dec (TopPlate Hole1): a hole to a face needs the bore of every position,
+                # so a hole keeps all its faces, as it keeps all its sketch points.
+                cap = n if get(ent, "objectType") == adsk.fusion.HoleFeature.classType() else X_CAP
+                x["faces"] = [face_ref(faces.item(k)) for k in range(min(n, cap))]
     except Exception as e:
         x["error"] = "{}: {}".format(type(e).__name__, str(e)[:120])
     return x

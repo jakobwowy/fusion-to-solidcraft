@@ -161,6 +161,23 @@ class Holes(unittest.TestCase):
         ends = _hole_ends({"faces": [face]}, [[0.0, 0.0, 33.35]], "5.1 mm", [0.0, -1.0, 0.0])
         self.assertEqual(ends, [([0.0, 0.0, 33.35], [0.0, -4.0, 33.35])])
 
+    def test_point_without_bore_is_left_out_when_fusion_drilled_nothing(self):
+        # TopPlate Hole1: 289 points, 287 bores. A point is skipped only as Fusion is short.
+        face = {
+            "surface": {
+                "type": "Cylinder",
+                "origin": [0.0, -3.3, 33.35],
+                "axis": [0.0, -1.0, 0.0],
+                "radius_mm": 2.55,
+            },
+            "bbox_mm": [[-2.55, -4.0, 30.8], [2.55, 0.0, 35.9]],
+        }
+        pts = [[0.0, 0.0, 33.35], [50.0, 0.0, 33.35]]
+        ends = _hole_ends({"faces": [face], "face_count": 1}, pts, "5.1 mm", [0.0, -1.0, 0.0])
+        self.assertEqual(ends, [([0.0, 0.0, 33.35], [0.0, -4.0, 33.35]), None])
+        with self.assertRaises(Skip):  # every bore recorded: a missing one is a gap in the data
+            _hole_ends({"faces": [face], "face_count": 2}, pts, "5.1 mm", [0.0, -1.0, 0.0])
+
     def test_ends_need_a_matching_cylinder(self):
         with self.assertRaises(Skip):
             _hole_ends({"faces": []}, [[0.0, 0.0, 0.0]], "5.1 mm", [0.0, -1.0, 0.0])

@@ -441,6 +441,8 @@ Which designs are read:
   as a pattern of features does (VacuumPadRoundWithORing Spiegeln2). "A convex and a concave round meeting" and
   "meets a corner of this kind" count as kernel limits, not edge picks, so a cosmetic chamfer there is left out
   instead of frozen (VacuumPadRoundWithORing Fase1). Corpus of 89: 37 -> 35 frozen, editable 1078 -> 1082; none worse.
+- An empty design (no steps, no bodies in Fusion) counts as matching; MFT-CNC_WechselträgerHolder was reported as a
+  mismatch (18 Dec).
 
 ## Documentation
 

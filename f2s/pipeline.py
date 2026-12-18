@@ -994,6 +994,10 @@ def translate(doc, with_constraints=False, cli=None):
 
     def _final_ok(strict_check):
         def check():
+            if not doc.get("timeline") and doc.get("final_bodies") == []:
+                # 18 Dec (MFT-CNC_WechselträgerHolder): an empty design, no steps and no bodies in
+                # Fusion; the empty rebuild is exactly that, not a mismatch
+                return True
             return bool(
                 ctx.get("built") is not None
                 and ctx.get("fusion_bodies")

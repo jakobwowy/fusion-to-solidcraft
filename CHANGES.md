@@ -428,6 +428,10 @@ Which designs are read:
   bodies as targets (AbsaugungKugelVentil Erhebung1). Removed twins carry the step number in their names, so a second
   step with twins does not reuse one an earlier removal holds (MFT-Table). Corpus of 89: 1791 -> 1801 translated,
   50 -> 42 frozen, editable 1027 -> 1059 of 1210; none worse.
+- Cosmetic threshold 3 % (18 Dec). A fillet or chamfer the kernel cannot build is left out instead of frozen up to
+  3 % volume change of each body (was 1 %); on small parts a 0.3 to 0.8 mm chamfer is 2 % (BeltTension Fase1).
+  Corpus of 89: 42 -> 38 frozen, editable 1059 -> 1077 of 1210 (DrehVerschlussSimple, BeltTension,
+  SchubladenModularSchrank, CNC MinenHalter); none worse.
 
 ## Documentation
 

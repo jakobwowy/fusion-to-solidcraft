@@ -56,7 +56,8 @@ LOCKSTEP_TIMEOUT_S = 300  # one build of the script so far (the step-by-step che
 VERIFY_TIMEOUT_S = 300  # the final build of the whole script; both set by --verify-timeout
 # 16 Dec: a fillet or chamfer the kernel cannot build is left out instead of frozen when it
 # changes each body's volume in Fusion by less than this many percent (see _omit_cosmetic).
-COSMETIC_OMIT_PCT = float(os.environ.get("CROSSLINK_COSMETIC_OMIT_PCT", "1.0"))
+# 18 Dec: 1 -> 3 (Jakob): on small parts a chamfer of 0.3 to 0.8 mm is 2 % (BeltTension Fase1)
+COSMETIC_OMIT_PCT = float(os.environ.get("CROSSLINK_COSMETIC_OMIT_PCT", "3.0"))
 IMPORT_VOLUME_TOL = 5e-3  # pairing a body straight out of Fusion's state file
 
 

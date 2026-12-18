@@ -414,6 +414,11 @@ Which designs are read:
   placed several times is drawn in its first placement unless one is at the origin, so the twins step has a copy to
   start from; face and hole points in its coordinates are moved there where only the moved ones lie on Fusion's bodies. Corpus of 89:
   ParallelAnschlag 134 -> 140 of 141, SchubladenschrankHochEinReihig 50 -> 56 of 57; none worse.
+- Fillets without tangent propagation (18 Dec). When SolidCraft refuses a fillet or chamfer because its tangent
+  propagation took in more than the picked edges, it is tried with tangent_chain false; Fusion's edge points already
+  list every edge of its chain, and the lockstep comparison decides (BeltTension Abrundung1, 3 -> 4 of 5). The four
+  chamfers reported as "equally near 2 edges" were not an edge-pick fault: each follows a fillet the kernel could not
+  build as Fusion did, and their points lie on that fillet's missing arcs.
 
 ## Documentation
 

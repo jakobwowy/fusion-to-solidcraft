@@ -459,6 +459,20 @@ def _retry_edges(cli, cmds, mark, built, err, rec):
         smooth += 1
         mine = fewer
         built, err = lockstep(cli, cmds[:mark] + mine)
+    if err and "tangent_chain: false" in str(err):
+        # 18 Dec (BeltTension Abrundung1): SolidCraft's tangent propagation took in more than
+        # Fusion's chain did; Fusion's edge points already list every edge it blended, so the
+        # picked edges alone may be Fusion's fillet. The lockstep comparison decides.
+        flat = [
+            dict(c, params=dict(c["params"], tangent_chain=False))
+            if c["command"] in ("solid.fillet", "solid.chamfer")
+            else c
+            for c in mine
+        ]
+        b2, e2 = lockstep(cli, cmds[:mark] + flat)
+        if not e2:
+            mine, built, err = flat, b2, None
+            rec["tangent_chain_off"] = True
     if err:
         split = []
         for c in mine:

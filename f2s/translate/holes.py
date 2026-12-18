@@ -241,13 +241,15 @@ def emit_hole(step, out, ctx):
         # depth from the sketch point; SolidCraft by default from the face the hole first meets,
         # 3.9 mm further in where the point lies outside the body, so the counterbore went deeper
         params["measure_from"] = "position"
-    for i, pos in enumerate(positions):
-        if ends:
-            # Start where the hole enters the material and drill to where Fusion's stopped.
-            out.append({"command": "solid.hole", "params": dict(params, position=ends[i][0], to=ends[i][1])})
-        else:
+    if ends:
+        # Start where the hole enters the material and drill to where Fusion's stopped (points
+        # where Fusion drilled nothing are not in `ends`).
+        for start, stop in ends:
+            out.append({"command": "solid.hole", "params": dict(params, position=start, to=stop)})
+    else:
+        for pos in positions:
             out.append({"command": "solid.hole", "params": dict(params, position=pos)})
-    res = {"diameter": d, "type": params["type"], "thread": params.get("thread"), "holes": len(positions)}
+    res = {"diameter": d, "type": params["type"], "thread": params.get("thread"), "holes": len(ends or positions)}
     if moved:
         res["positions_from"] = "sketch in the rebuild"
     return res

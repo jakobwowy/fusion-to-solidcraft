@@ -404,6 +404,16 @@ Which designs are read:
   second as the only one; both were left out or refused. A join also targets the bodies Fusion took in (there before
   the step, gone after it), not only the one it names. Corpus of 89: MagnetConnection 54 -> 56 (nothing frozen),
   Schleifauflage45Grad 16 -> 17, CNC-SpindleControlUnit 91 -> 93; none worse.
+- Moved and repeated placements (17 Dec). A placement's matrix is taken from the next step that moves it with a
+  recorded `before`, where nothing moves it or its parent in between (ParallelAnschlag: FixierRing:1 sits where
+  Starr 2 says, not where the carried matrix put it, 192.5 mm off). A feature takes the sketch of its own component
+  when another component drew a namesake later, since Fusion names sketches per component. A sketch a feature uses is
+  drawn again on the moved plane when its component moved since it was drawn. A mirror on a component's origin plane
+  takes the plane where the placement puts it when only that one maps the bodies onto Fusion's. A hole's direction in
+  the component's axes is turned by the placement when only the turned one is along the sketch normal. A component
+  placed several times is drawn in its first placement unless one is at the origin, so the twins step has a copy to
+  start from; face and hole points in its coordinates are moved there where only the moved ones lie on Fusion's bodies. Corpus of 89:
+  ParallelAnschlag 134 -> 140 of 141, SchubladenschrankHochEinReihig 50 -> 56 of 57; none worse.
 
 ## Documentation
 

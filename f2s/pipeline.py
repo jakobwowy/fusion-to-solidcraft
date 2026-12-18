@@ -26,7 +26,7 @@ from f2s.state import (
     omit_offset,
     vol_offset,
 )
-from f2s.translate.joint import carry_nested
+from f2s.translate.joint import carry_nested, placement_events, settle_from_later
 from f2s.translate.registry import HANDLERS
 from f2s.verify import cache
 from f2s.verify.frozen import use_frozen_state
@@ -614,6 +614,8 @@ def translate(doc, with_constraints=False, cli=None):
                 }
             )
 
+    place_events = placement_events(doc.get("timeline"))
+    step_pos = {id(s): k for k, s in enumerate(doc.get("timeline") or [])}
     for step in doc.get("timeline", []):
         kind = step.get("entity") or "unknown"
         rec = {"index": step.get("index"), "name": step.get("name"), "entity": kind}
@@ -653,6 +655,20 @@ def translate(doc, with_constraints=False, cli=None):
         ctx.pop("text_native", None)
         detail = {}
         checked_now = False
+        own_back = []
+        if kind != "Sketch":
+            from f2s.translate.sketch import own_component_sketches
+
+            own_back = own_component_sketches(step.get("parent_component"), ctx)
+            if handler is not None:
+                from f2s.translate.sketch import replace_moved_sketches
+
+                redrawn = replace_moved_sketches(step, cmds, ctx)
+                if redrawn:
+                    # drawn before the step's own commands: they stay if the step fails
+                    own_back = [(nm, v) for nm, v in own_back if nm not in redrawn]
+                    mark = len(cmds)
+                    rec["sketches_redrawn"] = redrawn
         try:
             ctx["out"] = cmds
             if handler is None:
@@ -679,6 +695,12 @@ def translate(doc, with_constraints=False, cli=None):
 
             use_version(override[0], override[1], ctx)
             rec["sketch_namesake"] = "earlier"
+        if own_back:
+            from f2s.translate.sketch import use_version
+
+            for nm, ver in own_back:
+                use_version(nm, ver, ctx)
+            rec.setdefault("sketch_namesake", "own component")
 
         # Crosslink 2026-11-15, lockstep: build after every translated step and compare with
         # what Fusion had at the same point. That names the step that goes wrong instead of
@@ -860,6 +882,7 @@ def translate(doc, with_constraints=False, cli=None):
         for a in (step.get("occurrences_added") or []) + (step.get("occurrences_moved") or []):
             if a.get("full_path") and isinstance(a.get("after"), list) and len(a["after"]) == 16:
                 places[a["full_path"]] = (a.get("component"), a["after"])
+        settle_from_later(places, place_events, step_pos[id(step)])
         if isinstance(step.get("bodies_after"), list):
             ctx["fusion_bodies"] = _without_lost(
                 [b for b in step["bodies_after"] if b.get("solid") is not False]

@@ -233,3 +233,41 @@ def carry_nested(places, moved):
                     1.0,
                 ],
             )
+
+
+def placement_events(timeline):
+    """{path: [(position, before matrix or None)]}: each step that adds or moves a placement,
+    with the matrix Fusion had for it just before a move (None for an add or a move without
+    one). Built once per design for settle_from_later."""
+    events = {}
+    for k, s in enumerate(timeline or []):
+        for key in ("occurrences_added", "occurrences_moved"):
+            for mv in s.get(key) or []:
+                p = mv.get("full_path")
+                if not p:
+                    continue
+                b = mv.get("before") if key == "occurrences_moved" else None
+                ok = isinstance(b, list) and len(b) == 16
+                events.setdefault(p, []).append((k, b if ok else None))
+    return events
+
+
+def settle_from_later(places, events, k):
+    """Take each placement's matrix from the next step that moves it, where nothing moves it or
+    a placement holding it before then: that step's `before` is where Fusion has it now.
+
+    17 Dec (ParallelAnschlag, FixierRing:1): Fusion recorded the placement at y = -39.6 mm when
+    it was added and Position7 moved its parent by -150 mm, yet the bodies Extrusion1 makes in it
+    sit at y = +2.9 mm, turned 90 degrees; Starr 2, four steps later, names that matrix as its
+    `before`. A sketch in the component went where the carried placement was, 192.5 mm off."""
+    for p in list(places):
+        comp, old = places[p]
+        nxt = None
+        for q in [p] + [p[:i] for i in range(len(p)) if p[i] == "+"]:
+            for pos, before in events.get(q) or []:
+                if pos > k:
+                    if nxt is None or pos < nxt[0] or (pos == nxt[0] and q == p):
+                        nxt = (pos, before if q == p else None)
+                    break
+        if nxt and nxt[1] is not None:
+            places[p] = (comp, nxt[1])

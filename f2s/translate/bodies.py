@@ -150,10 +150,71 @@ def _emit_mirror_component(step, occs, plane, out, ctx):
     return {"bodies": src, "components_mirrored": sorted(comps)}
 
 
+_LOCAL_NORMALS = {"XY": [0.0, 0.0, 1.0], "XZ": [0.0, 1.0, 0.0], "YZ": [1.0, 0.0, 0.0]}
+
+
+def _mirrored_box(bb, plane):
+    """The box of a box's corners mirrored at a plane."""
+    o, n = plane["origin"], plane["normal"]
+    ln = sum(v * v for v in n) ** 0.5
+    n = [v / ln for v in n]
+    pts = []
+    for x in (bb[0][0], bb[1][0]):
+        for y in (bb[0][1], bb[1][1]):
+            for z in (bb[0][2], bb[1][2]):
+                p = [x, y, z]
+                d = sum((p[i] - o[i]) * n[i] for i in range(3))
+                pts.append([p[i] - 2 * d * n[i] for i in range(3)])
+    return [[min(q[i] for q in pts) for i in range(3)], [max(q[i] for q in pts) for i in range(3)]]
+
+
+def _plane_fits(plane, names, step, ctx):
+    """Whether mirroring each named body's box at `plane` lands on a box Fusion has after."""
+    before = {b.get("name"): b.get("bbox_mm") for b in ctx.get("fusion_bodies") or []}
+    after = [b.get("bbox_mm") for b in step.get("bodies_after") or [] if b.get("bbox_mm")]
+    if not names or not after:
+        return False
+    for n in names:
+        bb = before.get(n)
+        if not bb:
+            return False
+        q = _mirrored_box(bb, plane)
+        if not any(max(abs(u - v) for qa, qb in zip(q, a) for u, v in zip(qa, qb)) < 1e-2 for a in after):
+            return False
+    return True
+
+
+def _placed_origin_plane(v, step, ctx):
+    """A component's origin plane where the component is placed now, or None.
+
+    17 Dec (ParallelAnschlag, Spiegeln1 in Schraubenfixierung): Fusion recorded the component's
+    XY plane at z = 129.6 with normal +Y, while the mirror it made lies at z = 100 with normal
+    +Z: the recorded numbers belong to another placement of the component. The plane named XY
+    of a placed component is its XY plane carried by the placement."""
+    from f2s.translate.sketch import placement_rows
+
+    if not (isinstance(v, dict) and v.get("_") == "construction_plane" and v.get("name") in _LOCAL_NORMALS):
+        return None
+    rows = placement_rows(step.get("parent_component"), ctx)
+    if rows is None:
+        return None
+    n = _LOCAL_NORMALS[v["name"]]
+    return {
+        "origin": [rows[i][3] for i in range(3)],
+        "normal": [sum(rows[i][k] * n[k] for k in range(3)) for i in range(3)],
+    }
+
+
 def emit_mirror(step, out, ctx):
     x = _x(step)
     ins = x.get("inputs") or {}
     plane = _plane_of(ins.get("mirrorPlane")) or _plane_of(prop(step, "mirrorPlane"))
+    raw = ins.get("mirrorPlane") or prop(step, "mirrorPlane")
+    placed = _placed_origin_plane(raw, step, ctx)
+    if placed and plane and not _occurrence_items(ins.get("inputEntities")):
+        names0 = _body_names(ins.get("inputEntities"))
+        if not _plane_fits(plane, names0, step, ctx) and _plane_fits(placed, names0, step, ctx):
+            plane = placed
     occs = _occurrence_items(ins.get("inputEntities"))
     if occs and plane:
         return _emit_mirror_component(step, occs, plane, out, ctx)

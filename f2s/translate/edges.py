@@ -245,6 +245,9 @@ def emit_offset_faces(step, out, ctx):
     d = expr(step.get("distance"))
     if not d:
         raise Skip("no offset distance expression")
+    from f2s.translate.sketch import placed_points
+
+    pts = placed_points(pts, step, ctx)
     params = {"faces": pts, "distance": d}
     # 16 Dec (MFT-Table Flächen versetzen1): the face of an insert lies where another body
     # touches it; without a body the point took the neighbour's face

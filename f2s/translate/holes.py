@@ -112,10 +112,66 @@ def _to_face_ends(p, x, positions, diameter, direction, kind):
     return [(a, hit) for (a, _b), hit in zip(ends, hits)] if hits else ends
 
 
+def _inside_any(pt, boxes, tol=1e-3):
+    return any(all(b[0][i] - tol <= pt[i] <= b[1][i] + tol for i in range(3)) for b in boxes)
+
+
+def _from_sketch_frame(step, p, positions, ctx):
+    """Hole points (and direction) from the sketch where it stands in the rebuild, or None.
+
+    17 Dec (ParallelAnschlag, Bohrung1 in Schraubenfixierung): `direction` is in the component's
+    own axes ([1, 0, 0], while the placement turns that to +Y and the sketch faces Y), so the
+    hole was drilled sideways. The direction is turned by the placement where only the turned
+    one is along the sketch normal. The points come from the sketch in the rebuild where they
+    lie in Fusion's bodies after the step and the recorded `world` points do not.
+    """
+    from f2s.geometry.frames import frame_normal, to_world
+    from f2s.translate.sketch import IDENTITY_ROWS, placement_rows
+
+    pd = p.get("holePositionDefinition") or {}
+    items = ((pd.get("sketchPoints") or {}).get("items") or []) if isinstance(pd, dict) else []
+    rows = placement_rows(step.get("parent_component"), ctx)
+    if not items or len(items) != len(positions) or rows is None or rows == IDENTITY_ROWS:
+        return None
+    pts = []
+    for it in items:
+        fr = (ctx.get("frames") or {}).get(it.get("sketch")) if isinstance(it, dict) else None
+        at = it.get("at") if isinstance(it, dict) else None
+        if not isinstance(fr, dict) or not isinstance(at, list) or len(at) < 2:
+            return None
+        pts.append([round(v, 9) for v in to_world(fr, at)])
+    boxes = [b["bbox_mm"] for b in step.get("bodies_after") or [] if isinstance(b, dict) and b.get("bbox_mm")]
+    use_pts = all(_inside_any(q, boxes) for q in pts) and not all(_inside_any(q, boxes) for q in positions)
+    direction = _unwrap(p.get("direction"))
+    turned_dir = False
+    if direction:
+        fr = (ctx.get("frames") or {}).get(items[0].get("sketch"))
+        n = frame_normal(fr)
+        turned = [sum(rows[i][k] * direction[k] for k in range(3)) for i in range(3)]
+
+        def along(v):
+            ln = norm(v) or 1.0
+            return abs(abs(sum(v[i] * n[i] for i in range(3))) / ln - 1) < 1e-6
+
+        if not along(direction) and along(turned):
+            direction = [round(v, 12) for v in turned]
+            turned_dir = True
+    if not use_pts and not turned_dir:
+        return None
+    return (pts if use_pts else positions), direction
+
+
 def emit_hole(step, out, ctx):
     x = _x(step)
     p = x.get("props") or {}
     positions, d = _hole_positions(p), _unwrap(p.get("holeDiameter"))
+    moved = _from_sketch_frame(step, p, positions, ctx) if positions else None
+    if moved:
+        positions = moved[0]
+    elif positions:
+        from f2s.translate.sketch import placed_points
+
+        positions = placed_points(positions, step, ctx)
     if not positions or not d:
         raise Skip("hole has no recorded position or diameter")
     params = {"diameter": d, "type": "simple"}
@@ -141,7 +197,7 @@ def emit_hole(step, out, ctx):
             params["thread"] = des
     elif tap not in (0, 1):
         raise Skip("taper tapped holes are not translated yet")
-    direction = _unwrap(p.get("direction"))
+    direction = moved[1] if moved else _unwrap(p.get("direction"))
     if direction:
         params["direction"] = direction
     ext = p.get("extentDefinition") or {}
@@ -172,4 +228,7 @@ def emit_hole(step, out, ctx):
             out.append({"command": "solid.hole", "params": dict(params, position=ends[i][0], to=ends[i][1])})
         else:
             out.append({"command": "solid.hole", "params": dict(params, position=pos)})
-    return {"diameter": d, "type": params["type"], "thread": params.get("thread"), "holes": len(positions)}
+    res = {"diameter": d, "type": params["type"], "thread": params.get("thread"), "holes": len(positions)}
+    if moved:
+        res["positions_from"] = "sketch in the rebuild"
+    return res

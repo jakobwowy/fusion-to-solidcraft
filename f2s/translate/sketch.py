@@ -64,24 +64,80 @@ def _ellipse_axis_from_lines(c, curves):
     return fixed
 
 
-def component_placement(comp, ctx):
-    """Rows (3x4, mm) of where `comp` is placed, when it is placed once and not at the origin;
-    else None (the root, a component at the origin, or several placements of it)."""
+IDENTITY_ROWS = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]]
+
+
+def placement_rows(comp, ctx):
+    """Rows (3x4, mm) of where `comp` is placed now, the identity for the root or a component
+    not placed yet; None when it has several placements (no single answer)."""
     if not comp:
-        return None
+        return IDENTITY_ROWS
     mats = {
         tuple(round(v, 9) for v in m)
         for c, m in (ctx.get("placements") or {}).values()
         if c == comp and isinstance(m, list) and len(m) == 16
     }
+    if not mats:
+        return IDENTITY_ROWS
     if len(mats) != 1:
         return None
     m = list(next(iter(mats)))
-    rows = [m[0:3] + [m[3] * 10.0], m[4:7] + [m[7] * 10.0], m[8:11] + [m[11] * 10.0]]
-    ident = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]]
-    if all(abs(a - b) < 1e-9 for r, q in zip(rows, ident) for a, b in zip(r, q)):
+    return [m[0:3] + [m[3] * 10.0], m[4:7] + [m[7] * 10.0], m[8:11] + [m[11] * 10.0]]
+
+
+def component_placement(comp, ctx):
+    """Rows (3x4, mm) of where `comp` is placed, or None for the root and a component at the
+    origin.
+
+    A component placed several times: the first placement, unless one of them is at the origin.
+    17 Dec (SchubladenschrankHochEinReihig, ConnectionNegative in four placements of
+    HochMitMittelQuerboden): drawn at the origin, its extrude matched none of Fusion's four
+    copies, so the twins step (f2s.twins) had no copy to start from; drawn in one placement,
+    the others are copied from it."""
+    if not comp:
         return None
-    return rows
+    mats = []
+    for c, m in (ctx.get("placements") or {}).values():
+        if c == comp and isinstance(m, list) and len(m) == 16:
+            t = tuple(round(v, 9) for v in m)
+            if t not in mats:
+                mats.append(t)
+    if not mats:
+        return None
+    ident = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]]
+
+    def rows_of(m):
+        return [list(m[0:3]) + [m[3] * 10.0], list(m[4:7]) + [m[7] * 10.0], list(m[8:11]) + [m[11] * 10.0]]
+
+    def is_ident(rows):
+        return all(abs(a - b) < 1e-9 for r, q in zip(rows, ident) for a, b in zip(r, q))
+
+    all_rows = [rows_of(m) for m in mats]
+    if any(is_ident(r) for r in all_rows):
+        return None
+    return all_rows[0]
+
+
+def placed_points(pts, step, ctx, tol=1e-3):
+    """Points recorded in a component's own coordinates, moved to where the component is
+    built; unchanged where they already lie on Fusion's bodies or the moved ones do not.
+
+    17 Dec (SchubladenschrankHochEinReihig, Flächen versetzen1 in HochMitMittelQuerboden, four
+    placements): the face point x = 497.5 is in the component's coordinates; the rebuild has the
+    component's first placement 117 mm further in -X. Checked against the boxes of Fusion's
+    bodies before the step, as some records are in the design's coordinates."""
+    rows = component_placement(step.get("parent_component"), ctx)
+    if not rows or not pts:
+        return pts
+    boxes = [b["bbox_mm"] for b in ctx.get("fusion_bodies") or [] if isinstance(b, dict) and b.get("bbox_mm")]
+
+    def on(q):
+        return any(all(b[0][i] - tol <= q[i] <= b[1][i] + tol for i in range(3)) for b in boxes)
+
+    moved = [[round(sum(rows[i][k] * q[k] for k in range(3)) + rows[i][3], 9) for i in range(3)] for q in pts]
+    if all(on(q) for q in moved) and not all(on(q) for q in pts):
+        return moved
+    return pts
 
 
 def _placed_frame(frame, rows):
@@ -95,6 +151,7 @@ def _placed_frame(frame, rows):
 
 def emit_sketch(step, out, ctx):
     sk = step.get("sketch") or {}
+    owner = step.get("parent_component")  # (`step` is reused below for a spline's step size)
     plane = (sk.get("plane") or {}).get("name")
     if plane in ORIGIN_PLANES:
         spec = plane
@@ -112,7 +169,9 @@ def emit_sketch(step, out, ctx):
                 "sketch is on {} and carries no usable coordinate frame".format(plane or "an unnamed plane")
             )
 
-    placed = component_placement(step.get("parent_component"), ctx)
+    ctx.setdefault("sketch_base_spec", {})[sk.get("name")] = spec
+    ctx.setdefault("sketch_placed", {})[sk.get("name")] = placement_rows(owner, ctx)
+    placed = component_placement(owner, ctx)
     if placed:
         # 15 Dec (TopPlate): Fusion records a sketch inside a component in that component's own
         # coordinates; the rebuild works in the design's. With the component placed once, the
@@ -263,7 +322,7 @@ def emit_sketch(step, out, ctx):
     ctx.setdefault("curve_ids", {})[sk.get("name")] = dict(ids)
     ctx.setdefault("drawn_curves", {})[sk.get("name")] = list(drawn)
     ctx.setdefault("frames", {})[sk.get("name")] = spec if isinstance(spec, dict) else PLANE_FRAMES.get(spec)
-    remember_version(sk.get("name"), ctx)
+    remember_version(sk.get("name"), ctx, owner)
 
     extra = {}
     if ctx.get("constraints"):
@@ -487,19 +546,106 @@ SKETCH_MAPS = (
     "curve_ids",
     "drawn_curves",
     "frames",
+    "sketch_base_spec",
+    "sketch_placed",
 )
 
 
-def remember_version(name, ctx):
+def remember_version(name, ctx, component=None):
     """Keep this translated sketch, so a later feature can reach it after a namesake came."""
     ver = {m: ctx[m][name] for m in SKETCH_MAPS if name in (ctx.get(m) or {})}
-    ctx.setdefault("sketch_versions", {}).setdefault(name, []).append(ver)
+    ctx.setdefault("sketch_versions", {}).setdefault(name, []).append((component, ver))
+
+
+def own_component_sketches(component, ctx):
+    """Make each sketch name stand for the sketch of `component` where a later namesake in
+    another component took the name over; returns [(name, latest)] to put back after the step.
+
+    17 Dec (ParallelAnschlag, Drehen2 in Schraubenfixierung): Fusion names sketches per
+    component, so a feature's "Skizze1" is the one of its own component. FixierRing drew a
+    Skizze1 after Schraubenfixierung's, and the revolve took its axis from FixierRing's sketch.
+    """
+    back = []
+    if not component:
+        return back
+    for name, versions in (ctx.get("sketch_versions") or {}).items():
+        if len(versions) < 2 or versions[-1][0] == component:
+            continue
+        own = [v for c, v in versions if c == component]
+        if own:
+            use_version(name, own[-1], ctx)
+            back.append((name, versions[-1][1]))
+    return back
 
 
 def use_version(name, ver, ctx):
     """Make one kept translation of a sketch the one its Fusion name stands for."""
     for m, v in ver.items():
         ctx.setdefault(m, {})[name] = v
+
+
+def _referenced_sketches(step):
+    """Fusion sketch names a feature step refers to (its profiles, axis, path ...)."""
+    out = set()
+
+    def walk(v):
+        if isinstance(v, dict):
+            for k, x in v.items():
+                if k == "sketch" and isinstance(x, str):
+                    out.add(x)
+                else:
+                    walk(x)
+        elif isinstance(v, list):
+            for x in v:
+                walk(x)
+
+    walk(step)
+    return out
+
+
+def replace_moved_sketches(step, out, ctx):
+    """Draw again, where its component is now, a sketch this step uses whose component moved
+    since it was drawn; returns the names drawn again.
+
+    17 Dec (ParallelAnschlag, Drehen2): Schraubenfixierung's Skizze1 was drawn at y = -60 mm;
+    Starr 3 and Position7 then moved the component, and in Fusion the sketch went along. In
+    SolidCraft a sketch stays where it was drawn, so the revolve came out 140 mm off. The copy
+    holds the same curves on the moved plane and from then on stands for the name."""
+    comp = step.get("parent_component")
+    now = placement_rows(comp, ctx)
+    if now is None:
+        return []
+    done = []
+    for name in sorted(_referenced_sketches(step)):
+        then = (ctx.get("sketch_placed") or {}).get(name)
+        base = (ctx.get("sketch_base_spec") or {}).get(name)
+        cmds = (ctx.get("sketch_cmds") or {}).get(name)
+        versions = (ctx.get("sketch_versions") or {}).get(name) or []
+        if then is None or base is None or not cmds or not any(c == comp for c, _v in versions):
+            continue
+        if all(abs(a - b) < 1e-6 for r, q in zip(now, then) for a, b in zip(r, q)):
+            continue
+        if cmds[0].get("command") != "sketch.create" or any(
+            c.get("command") == "timeline.edit" for c in cmds
+        ):
+            continue  # a sketch on a face follows the face, not the placement
+        if not isinstance(base, str) and not (isinstance(base, dict) and "origin" in base):
+            continue
+        spec = base
+        if not all(abs(a - b) < 1e-9 for r, q in zip(now, IDENTITY_ROWS) for a, b in zip(r, q)):
+            spec = _placed_frame(base if isinstance(base, dict) else PLANE_FRAMES[base], now)
+        sc = sketch_name(name, ctx)
+        first = dict(cmds[0], params=dict(cmds[0]["params"], plane=spec, name=sc))
+        copy = [first] + [dict(c) for c in cmds[1:]]
+        out.extend(copy)
+        ctx.setdefault("plane_specs", {})[name] = spec
+        ctx.setdefault("frames", {})[name] = spec if isinstance(spec, dict) else PLANE_FRAMES.get(spec)
+        ctx.setdefault("sc_sketch", {})[name] = sc
+        ctx.setdefault("sketch_cmds", {})[name] = copy
+        ctx["sketch_placed"][name] = now
+        remember_version(name, ctx, comp)
+        done.append(name)
+    return done
 
 
 def _match_in_older_namesake(name, profs, kept, ctx):
@@ -511,7 +657,7 @@ def _match_in_older_namesake(name, profs, kept, ctx):
     first. The one that has it stands for the name during this step (`sketch_override`; the
     pipeline puts the latest back afterwards).
     """
-    versions = (ctx.get("sketch_versions") or {}).get(name) or []
+    versions = [v for _c, v in (ctx.get("sketch_versions") or {}).get(name) or []]
     if len(versions) < 2:
         return None
     for ver in reversed(versions[:-1]):

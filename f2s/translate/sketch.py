@@ -195,6 +195,12 @@ def emit_sketch(step, out, ctx):
             ctx["sc_sketch"].pop(sk.get("name"), None)
             ctx["sketches"].add(sk.get("name"))
             return {"curves_made": 0, "texts": len(sk["texts"])}
+        if not sk.get("profile_count") and len(sk.get("points") or []) <= 1:
+            # 18 Dec (VisionPlates Skizze1, Kabeldurchfuehrung Skizze2): a sketch that holds only
+            # its origin point is empty in Fusion too. An empty sketch on the same plane is the
+            # faithful rebuild, so later edits find it where the user left it.
+            ctx["sketches"].add(sk.get("name"))
+            return {"curves_made": 0, "empty": True}
         raise Skip("sketch has no readable curves")
 
     made = 0

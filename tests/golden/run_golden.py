@@ -785,6 +785,40 @@ def case_empty_base_feature():
     return doc, S * S * 5.0, 3
 
 
+def case_empty_sketch():
+    """A sketch that holds only its origin point is empty in Fusion too and is rebuilt as an
+    empty sketch (VisionPlates Skizze1), not left out as unreadable.
+    """
+    S = 10.0
+    empty = {
+        "name": "Sketch0",
+        "plane": {"name": "XY", "kind": "ConstructionPlane"},
+        "curves": [],
+        "points": [{"x": 0.0, "y": 0.0}],
+        "constraints": [],
+        "dimensions": [],
+        "profile_count": 0,
+    }
+    doc = design(
+        "EmptySketch",
+        [],
+        [
+            {"index": 0, "name": "Sketch0", "entity": "Sketch", "suppressed": False, "sketch": empty},
+            {"index": 1, "name": "Sketch1", "entity": "Sketch", "suppressed": False, "sketch": sketch_rect(S, S)},
+            {
+                "index": 2,
+                "name": "Extrude1",
+                "entity": "ExtrudeFeature",
+                "suppressed": False,
+                "distance": {"expression": "5 mm", "value_mm": 5.0},
+                "operation": "3",
+                "profiles": [{"sketch": "Sketch1", "point": [S / 2, S / 2], "area_mm2": S * S}],
+            },
+        ],
+    )
+    return doc, S * S * 5.0, 3
+
+
 def case_through_all_cut():
     """A through-all cut against the sketch normal: the hole goes through the whole block."""
     S, T, H = 40.0, 10.0, 10.0
@@ -954,6 +988,7 @@ CASES = [
     case_unitless_parameter,
     case_half_revolve,
     case_empty_base_feature,
+    case_empty_sketch,
     case_through_all_cut,
     case_loft_frustum,
     case_sweep_along_line,

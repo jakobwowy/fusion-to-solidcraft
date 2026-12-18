@@ -209,6 +209,16 @@ def linked_sc(link):
     return None
 
 
+def _links_designs(path):
+    """Whether the translation at `path` links other designs itself (its script inserts one)."""
+    script = os.path.splitext(path)[0] + ".json"
+    try:
+        with open(script, encoding="utf-8") as fh:
+            return "component.insert_design" in fh.read()
+    except OSError:
+        return False
+
+
 def _emit_linked(step, comp, out, ctx):
     """Schema 29: a placement of another design that this run translated as well.
 
@@ -244,8 +254,10 @@ def _emit_linked(step, comp, out, ctx):
     n = links.get(comp, 0) + 1
     params = {"path": path, "name": comp}
     occ = f"{comp}:{n}"
-    if n > 1 and comp in (ctx.get("linked_emptied") or ()):
-        # an earlier Fusion state took bodies from the shared component: a copy of its own
+    if n > 1 and (comp in (ctx.get("linked_emptied") or ()) or _links_designs(path)):
+        # an earlier Fusion state took bodies from the shared component: a copy of its own.
+        # 18 Dec (MFT table, VacuumPod:2): the same for a design that links designs itself;
+        # SolidCraft's reuse brings only its own bodies, not those of the designs it links.
         params["name"] = f"{comp} #{n}"
         occ = f"{comp} #{n}:1"
     elif n > 1:

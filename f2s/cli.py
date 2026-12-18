@@ -21,10 +21,12 @@ def _stem(f, root):
     return os.path.relpath(f, root).replace("\\", "/")[: -len(".timeline.json")]
 
 
-def linked_designs(files):
-    """The design paths (as stems under the corpus root) that a linked placement names."""
-    out = set()
+def design_links(files, root):
+    """Per design of the run (as stem under the corpus root) the design paths its linked
+    placements name."""
+    out = {}
     for f in files:
+        names = out.setdefault(_stem(f, root), set())
         try:
             with open(f, encoding="utf-8") as fh:
                 doc = json.load(fh)
@@ -33,8 +35,40 @@ def linked_designs(files):
         for step in doc.get("timeline") or []:
             link = step.get("link") if isinstance(step, dict) else None
             if isinstance(link, dict) and link.get("path"):
-                out.add(link["path"])
+                names.add(link["path"])
     return out
+
+
+def link_levels(files, root):
+    """Build order for designs that others link: a design comes after every design it links.
+
+    18 Dec (VacuumPod in the MFT table links a screw): with all linked designs in one parallel
+    group, an assembly that is itself linked could start before the design it links had written
+    its translation, and the result changed from run to run. -> list of index groups, deepest
+    first; designs nobody links form the last group.
+    """
+    links = design_links(files, root)
+    linked = set().union(*links.values()) if links else set()
+    depth = {}
+
+    def level(stem, seen=()):
+        if stem in depth:
+            return depth[stem]
+        if stem in seen:  # a cycle: build its members together
+            return 0
+        kids = [k for k in links.get(stem, ()) if k in links]
+        depth[stem] = 1 + max((level(k, seen + (stem,)) for k in kids), default=-1)
+        return depth[stem]
+
+    groups = {}
+    rest = []
+    for i, f in enumerate(files):
+        stem = _stem(f, root)
+        if stem in linked:
+            groups.setdefault(level(stem), []).append(i)
+        else:
+            rest.append(i)
+    return [groups[k] for k in sorted(groups)] + [rest]
 
 
 def run_fingerprint(args):
@@ -265,12 +299,9 @@ def main():
         # each group the biggest timelines first, so the longest design does not start last and
         # keep the whole run waiting on it; the results stay in the order of `files`.
         config.LINKED_ROOT = os.path.abspath(args.outdir)
-        linked = linked_designs(files)
-        first = [i for i in range(len(files)) if _stem(files[i], root) in linked]
-        rest = [i for i in range(len(files)) if _stem(files[i], root) not in linked]
         done = {}
         with ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
-            for group in (first, rest):
+            for group in link_levels(files, root):
                 order = sorted(group, key=lambda i: -os.path.getsize(files[i]))
                 done.update(zip(order, pool.map(work_or_reuse, [files[i] for i in order])))
         results = [done[i] for i in range(len(files))]

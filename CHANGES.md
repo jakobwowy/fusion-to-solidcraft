@@ -437,6 +437,10 @@ Which designs are read:
   (Kabeldurchführung BasisKomponente:1, was "-1 bodies"). Mirroring a component also takes the bodies of the
   components placed inside it (VisionPlates Komponente spiegeln1: LangSpacer holds Kontrast). Corpus of 89:
   1801 -> 1803 translated, 38 -> 37 frozen; none worse.
+- Feature mirrors and a corner limit (18 Dec). A mirror of features (not bodies) becomes solid.mirror with features,
+  as a pattern of features does (VacuumPadRoundWithORing Spiegeln2). "A convex and a concave round meeting" and
+  "meets a corner of this kind" count as kernel limits, not edge picks, so a cosmetic chamfer there is left out
+  instead of frozen (VacuumPadRoundWithORing Fase1). Corpus of 89: 37 -> 35 frozen, editable 1078 -> 1082; none worse.
 
 ## Documentation
 

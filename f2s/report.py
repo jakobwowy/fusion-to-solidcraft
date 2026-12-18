@@ -41,6 +41,13 @@ _RULES = [
         "SolidCraft's geometry kernel failed on it",
     ),
     (
+        "kernel-limit",
+        # 18 Dec (VacuumPadRoundWithORing Fase1): the message names edges meeting tangentially,
+        # which read as an edge pick; it is a corner SMLib's blends do not handle
+        re.compile(r"a convex and a concave round meeting|meets a corner of this kind"),
+        "SMLib's blends do not handle this kind of corner; Fusion builds it",
+    ),
+    (
         "edge-selection",
         re.compile(r"equally near \d+ edges|is smooth|tangentially|no edge at \[|is where \d+ edges meet"),
         "the edge picked from Fusion does not identify one sharp edge in SolidCraft",

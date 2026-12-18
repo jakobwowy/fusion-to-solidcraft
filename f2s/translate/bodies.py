@@ -217,13 +217,27 @@ def emit_mirror(step, out, ctx):
     plane = _plane_of(ins.get("mirrorPlane")) or _plane_of(prop(step, "mirrorPlane"))
     raw = ins.get("mirrorPlane") or prop(step, "mirrorPlane")
     placed = _placed_origin_plane(raw, step, ctx)
-    if placed and plane and not _occurrence_items(ins.get("inputEntities")):
-        names0 = _body_names(ins.get("inputEntities"))
+    ie0 = ins.get("inputEntities")
+    only_bodies = isinstance(ie0, dict) and all(
+        isinstance(it, dict) and it.get("_") == "body" for it in ie0.get("items") or [{}]
+    )
+    if placed and plane and only_bodies:
+        names0 = _body_names(ie0)
         if not _plane_fits(plane, names0, step, ctx) and _plane_fits(placed, names0, step, ctx):
             plane = placed
     occs = _occurrence_items(ins.get("inputEntities"))
     if occs and plane:
         return _emit_mirror_component(step, occs, plane, out, ctx)
+    ie = ins.get("inputEntities")
+    items = ie.get("items") if isinstance(ie, dict) else None
+    if plane and items and all(isinstance(it, dict) and it.get("_") == "object" for it in items):
+        # 18 Dec (VacuumPadRoundWithORing Spiegeln2): Fusion mirrors two cut extrusions, not a
+        # body; SolidCraft's mirror takes features as a pattern does
+        from f2s.translate.patterns import _pattern_subject
+
+        subject = _pattern_subject(step, ctx)
+        out.append({"command": "solid.mirror", "params": dict(subject, plane=plane)})
+        return {"features": subject.get("features")}
     names = _body_names(ins.get("inputEntities"))
     if not names or not plane:
         raise Skip("mirror has no recorded bodies or plane")

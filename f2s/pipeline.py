@@ -91,6 +91,14 @@ def _match_inheriting(fb, built, ctx, rec):
     return names2, ok2, groups2
 
 
+def _with_hidden(bodies, ctx):
+    """Fusion's bodies plus those of placements it switched off (18 Dec, f2s.translate.
+    structure._hidden_now): they are still there, only no longer listed."""
+    have = {(b.get("name"), b.get("component")) for b in bodies}
+    extra = [b for b in ctx.get("hidden_in_fusion") or [] if (b.get("name"), b.get("component")) not in have]
+    return bodies + extra if extra else bodies
+
+
 def _omit_cosmetic(step, failed_cmds, ctx, rec):
     """16 Dec: a fillet or chamfer the kernel cannot build is left out instead of frozen when it
     changes little in Fusion (below COSMETIC_OMIT_PCT of each body's volume). Freezing replaces
@@ -769,7 +777,7 @@ def translate(doc, with_constraints=False, cli=None):
                 fb = step.get("bodies_after")
                 if isinstance(fb, list):
                     checked_now = True
-                    fb = _without_lost([b for b in fb if b.get("solid") is not False])
+                    fb = _with_hidden(_without_lost([b for b in fb if b.get("solid") is not False]), ctx)
                     names, ok, groups = _match_inheriting(fb, built, ctx, rec)
                     if (
                         not ok
@@ -926,8 +934,8 @@ def translate(doc, with_constraints=False, cli=None):
                 places[a["full_path"]] = (a.get("component"), a["after"])
         settle_from_later(places, place_events, step_pos[id(step)])
         if isinstance(step.get("bodies_after"), list):
-            ctx["fusion_bodies"] = _without_lost(
-                [b for b in step["bodies_after"] if b.get("solid") is not False]
+            ctx["fusion_bodies"] = _with_hidden(
+                _without_lost([b for b in step["bodies_after"] if b.get("solid") is not False]), ctx
             )
             if not checked_now and ctx.get("built") is not None:
                 # No build at this step, but Fusion may have renamed a body or moved it into

@@ -432,6 +432,11 @@ Which designs are read:
   3 % volume change of each body (was 1 %); on small parts a 0.3 to 0.8 mm chamfer is 2 % (BeltTension Fase1).
   Corpus of 89: 42 -> 38 frozen, editable 1059 -> 1077 of 1210 (DrehVerschlussSimple, BeltTension,
   SchubladenModularSchrank, CNC MinenHalter); none worse.
+- Switched-off placements and nested component mirrors (18 Dec). A placement entry that comes again with its light
+  bulb off drops its bodies from Fusion's list; they are kept as hidden for the step checks and hidden in the rebuild
+  (Kabeldurchführung BasisKomponente:1, was "-1 bodies"). Mirroring a component also takes the bodies of the
+  components placed inside it (VisionPlates Komponente spiegeln1: LangSpacer holds Kontrast). Corpus of 89:
+  1801 -> 1803 translated, 38 -> 37 frozen; none worse.
 
 ## Documentation
 

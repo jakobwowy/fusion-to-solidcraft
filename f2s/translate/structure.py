@@ -102,6 +102,35 @@ def _instance_copies(step, after, before, comp, ctx):
     return out
 
 
+def _hidden_now(step, comp, solid, before, out, ctx):
+    """A placement switched off in Fusion: its bodies stay, but drop out of Fusion's list.
+
+    18 Dec (Kabeldurchführung, BasisKomponente:1 and BasisKomponenteGeteilt(Spiegeln):1 at the end
+    of the timeline): the placement entry comes again with its light bulb off, and Fusion's
+    bodies after it lack the component's body. It was read as a placement with -1 bodies. The
+    bodies are kept, marked hidden (ctx["hidden_in_fusion"], so the step checks still pair them),
+    and hidden in the rebuild as well. Returns the step detail, or None when it is not this."""
+    if step.get("visible") is not False or comp not in (ctx.get("components") or set()):
+        return None
+    key = lambda b: (b.get("name"), b.get("component"))  # noqa: E731
+    now = {key(b) for b in solid}
+    hid = ctx.setdefault("hidden_in_fusion", [])
+    listed = [b for b in before if not any(key(b) == key(h) for h in hid)]
+    gone = [b for b in listed if key(b) not in now]
+    if not gone or any(b.get("component") != comp for b in gone) or len(listed) - len(gone) != len(solid):
+        return None
+    from f2s.translate.context import rebuilt_of
+
+    names = []
+    for b in gone:
+        i = before.index(b)
+        names += rebuilt_of(i, before, ctx)
+    for b in gone:
+        hid.append(dict(b, visible=False))
+    out.append({"command": "browser.visibility", "params": {"visible": False, "items": names}})
+    return {"component": comp, "hidden": names}
+
+
 def emit_occurrence(step, out, ctx):
     """Crosslink 2026-11-15 (evening): a component placed in the design.
 
@@ -134,6 +163,9 @@ def emit_occurrence(step, out, ctx):
                     )
                 ctx.setdefault("components", set()).add(comp)
                 return {"component": comp, "instance_of": comp, "bodies_copied": len(copies)}
+        hidden = _hidden_now(step, comp, solid, before, out, ctx)
+        if hidden is not None:
+            return hidden
         if len(solid) != len(before):
             raise Skip(
                 "component arrives with {} bodies and no recipe for them{}".format(

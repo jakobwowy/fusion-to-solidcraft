@@ -127,6 +127,12 @@ def _emit_mirror_component(step, occs, plane, out, ctx):
     component is created; finish_structure moves the copies into it by pairing, as for any body.
     """
     comps = {(it.get("full_path") or it.get("name") or "").split("+")[-1].rsplit(":", 1)[0] for it in occs}
+    # 18 Dec (VisionPlates, Komponente spiegeln1): the mirrored LangSpacer:1 holds Kontrast:1,
+    # and Fusion mirrors its bodies too (into Kontrast(Spiegeln)); 1 body taken for 4 made
+    paths = [it.get("full_path") for it in occs if it.get("full_path")]
+    for p, (c, _m) in (ctx.get("placements") or {}).items():
+        if any(p.startswith(q + "+") for q in paths):
+            comps.add(c)
     before = ctx.get("fusion_bodies") or []
     src = [b.get("name") for b in before if b.get("component") in comps and b.get("solid") is not False]
     after = step.get("bodies_after") if isinstance(step.get("bodies_after"), list) else None

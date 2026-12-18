@@ -94,7 +94,7 @@ def twin_commands(copies, at=None):
     twins named its stale one "stale twin #0" again, which an earlier removal still held."""
     from f2s.remove import remove_commands
 
-    why = "stale twin" if at is None else "stale twin at step {}".format(at)
+    why = "stale twin" if at is None else f"stale twin at step {at}"
     cmds = remove_commands(sorted({n for s, _, _ in copies for n in s}), why)
     for _, src, mat in copies:
         cmds.append({"command": "solid.move", "params": {"bodies": [src], "copy": True, "matrix": mat}})

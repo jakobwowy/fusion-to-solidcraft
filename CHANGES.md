@@ -486,3 +486,5 @@ All from Fusion STEP exports, SolidCraft CLI 0.41.0; worth reporting upstream wi
   "SMLib: solidcore: the definition of face 6 does not certify its net within 0"; the other six match Fusion's
   volume exactly (AbsaugungMotorUndFilterEinheit C-Anordnung1, SolidCraft 19 Dec). A plain copy turned by +45 deg fails the
   same way, -45 and 15 deg do not; the face is the blend between a cone and a plane. A pattern of the features works.
+  A plain translation fails too: the joint Starr 3 moves the combined body by 0.12 mm down and face 18 then fails the
+  same check.

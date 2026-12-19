@@ -44,6 +44,18 @@ def _x_profile_faces(step):
     return out
 
 
+def _past(off):
+    """Fusion's To Object offset as SolidCraft's to_offset.
+
+    19 Dec (AbsaugungMotorUndFilterEinheit Extrusion1, sketch at z 4, face at z 5.92, offset
+    -0.5 mm, Fusion's body ends at z 6.42): Fusion's negative offset runs past the object,
+    SolidCraft's to_offset runs past it when positive. The sign turns over."""
+    s = str(off).strip()
+    if s.startswith("-") and "+" not in s[1:] and "-" not in s[1:]:
+        return s[1:].strip()
+    return f"-({s})"
+
+
 def _emit_extrude_one(step, out, ctx):
     d = expr(step.get("distance"))
     to = step.get("to_point")
@@ -68,7 +80,7 @@ def _emit_extrude_one(step, out, ctx):
         params = {"to": _target_point(step, ctx, to)}
         off = expr(step.get("to_offset"))
         if off and not str(off).startswith("0"):
-            params["to_offset"] = off
+            params["to_offset"] = _past(off)
     ctx.pop("use_sketch", None)
     faces = step.get("profile_faces") or []
     if not step.get("profiles") and faces:
@@ -149,11 +161,11 @@ def _second_side_to_object(step, params):
         del params["distance"]
         params["to"] = [round(v, 9) for v in pt]
         if off:
-            params["to_offset"] = off
+            params["to_offset"] = _past(off)
         return
     params["to2"] = [round(v, 9) for v in pt]
     if off:
-        params["to_offset2"] = off
+        params["to_offset2"] = _past(off)
 
 
 def _start_offset(step, ctx, from_sketch):

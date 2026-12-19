@@ -447,6 +447,13 @@ Which designs are read:
   checks as hidden, but Fusion no longer lists them; every later new, empty component was therefore read as one
   arriving with -1 bodies (AbsaugungMotorUndFilterEinheit after DummyFilterPlatte:1, 26 placements). The count now
   leaves hidden bodies out. Corpus of 109: AbsaugungMotorUndFilterEinheit 152 -> 178 translated; none worse.
+- To Object offset sign (19 Dec). Fusion's offset of an extrude to an object runs past the object when negative,
+  SolidCraft's `to_offset` when positive; it was passed on unchanged (AbsaugungMotorUndFilterEinheit Extrusion1:
+  sketch at z 4, face at z 5.92, offset -0.5 mm, Fusion ends at z 6.42, the rebuild 1 mm short). Corpus of 109:
+  the Einheit matches Fusion in 25 instead of 20 steps (Extrusion1 to Abrundung1). The regress tool counts it as
+  worse (178 -> 177 translated): Schale3 and Fase4 now fail to build, both far past the first divergence, where 9 of
+  43 bodies matched before. Only three extrudes in the corpus have such an offset; ConnectorsToFemale1 Extrude7
+  still fails ("the profile reaches past the offset surface of the To face").
 
 ## Documentation
 

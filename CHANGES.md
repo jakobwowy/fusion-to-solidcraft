@@ -493,6 +493,15 @@ Which designs are read:
   the step fails, the retry swaps distance and distance2 before falling back to fewer edges. Corpus of 209: CNC
   MinenHalter 14 -> 15 translated, final bodies now match exactly; AbsaugungMotorUndFilterEinheit 182 -> 183; none
   worse.
+- Features added at the end reach the bodies made from them later (19 Dec). In Fusion a fillet or chamfer that stood
+  before a mirror or copy is on the mirrored or copied body too; added at the end, it reached only the body it was
+  picked on (Kabeldurchführung Fase4: the Gegenstück, mirrored after it, kept its sharp edges, and the final
+  comparison, allowing for the omitted step, did not notice). Every other body that still differs from Fusion and did
+  not change with the feature now gets the same commands named to it, edge by edge, kept when the volumes come closer
+  to Fusion's. Kabeldurchführung: deviation 30.5 -> 4.0 mm³ (was 21.7), two bodies more. Corpus of 209: only that
+  script changed, none worse. Fillets put back in their place that break later chamfers when the file is opened
+  again (MagnetConnection Chamfer2 and Chamfer3) were checked by reopening all 15 designs with such an insert: only
+  MagnetConnection, reworked by hand, so not changed here.
 
 ## Documentation
 

@@ -162,6 +162,13 @@ def add_omitted_later(cmds, steps, ctx, cli, only_in_place=False):
             rec["added_later"] = {"result": "still open", "tries": [[h, (e or "")[:200]] for h, e in tries]}
             continue
         trial, (got, now, dev) = kept
+        if how.endswith("at the end") and cache.clock() - t0 <= ADD_LATER_BUDGET_S:
+            extra, res = _followers(trial, cmds, cli, vol, now, fv, voff, dev)
+            if extra:
+                trial = trial + extra
+                got, now, dev = res
+                n = len({c["params"]["body"] for c in extra})
+                how += f", also on {n} {'body' if n == 1 else 'bodies'} made from it later"
         cmds.extend(trial)
         if how.endswith("in its place"):
             summary["inserted"].append(
@@ -194,6 +201,60 @@ def add_omitted_later(cmds, steps, ctx, cli, only_in_place=False):
             rec["status"] = "approximated"
             summary["approximated"] += 1
     return summary
+
+
+MAX_FOLLOWERS = 4  # other bodies tried per feature
+
+
+def _followers(trial, cmds, cli, vol, now, fv, voff, dev):
+    """19 Dec (Kabeldurchführung Fase4): a feature added at the end reaches only the body it was
+    picked on. In Fusion it stood before a mirror or copy, so the bodies made from that body have
+    it too. Every other body that still differs from Fusion and did not change with the feature
+    gets the same commands named to it, edge by edge, each failing edge once more with the size
+    the kernel says fits; kept when it brings the volumes closer to Fusion's.
+    -> (extra commands, (bodies, volumes, deviation)) or ([], None)"""
+
+    def deviation(vols):
+        return sum(abs(vols[b] - voff.get(b, 0.0) - fv[b]) for b in fv if b in vols)
+
+    feats = [c for c in trial if c["command"] in ("solid.fillet", "solid.chamfer")]
+    if not feats:
+        return [], None
+    picked = {(c.get("params") or {}).get("body") for c in feats}
+    cands = [
+        b
+        for b in fv
+        if b in now
+        and b not in picked
+        and abs(now[b] - vol.get(b, 0.0)) <= 1e-9
+        and abs(now[b] - voff.get(b, 0.0) - fv[b]) > _CLOSED_MM3
+    ]
+    extra, best = [], None
+    for b in cands[:MAX_FOLLOWERS]:
+        singles = []
+        for c in feats:
+            for s in _edges_alone(c) or [c]:
+                singles.append(dict(s, params=dict(s["params"], body=b)))
+        ok = []
+        for c in singles:
+            _got, e = lockstep(cli, cmds + trial + extra + ok + [c])
+            if not e:
+                ok.append(c)
+                continue
+            c2 = _smaller(c, e)
+            if c2 is not None and not lockstep(cli, cmds + trial + extra + ok + [c2])[1]:
+                ok.append(c2)
+        if not ok:
+            continue
+        got, e = lockstep(cli, cmds + trial + extra + ok)
+        if e:
+            continue
+        vols = {x.get("name"): x.get("volume_mm3") or 0.0 for x in got}
+        d = deviation(vols)
+        if set(vols) == set(now) and d < (best[2] if best else dev) - 1e-6:
+            extra += ok
+            best = (got, vols, d)
+    return extra, best
 
 
 def _ladder(base, wrap, judge, cmds, cli, tries, where):

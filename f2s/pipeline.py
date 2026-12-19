@@ -470,7 +470,51 @@ def _drop_smooth_edge(cmds, mark, err):
     return out if dropped else None
 
 
-def _retry_edges(cli, cmds, mark, built, err, rec):
+_TWO_BODIES = re.compile(r"lies on edges of \d+ bodies, (.+?): name the one")
+
+
+def _name_the_body(cli, cmds, mark, err, rec, score):
+    """19 Dec (DachFensterStuff Fase1, cableCarWheelAxis Fase4): an edge point lies where two
+    bodies touch and SolidCraft asks which body is meant; Fusion's record does not say, and one
+    feature may chamfer edges of several bodies. Each edge alone: an ambiguous one is tried on
+    each body SolidCraft names and keeps the one whose result pairs best with Fusion's bodies.
+    The commands come back grouped by body, for the retries that follow.
+    -> (commands, bodies named) or None"""
+    if not _TWO_BODIES.search(str(err or "")) or score is None:
+        return None
+    out, named = [], 0
+    for c in cmds[mark:]:
+        edges = (c.get("params") or {}).get("edges") or []
+        if c["command"] not in ("solid.fillet", "solid.chamfer") or c["params"].get("body"):
+            out.append(c)
+            continue
+        groups = {}
+        for e in edges:
+            one = dict(c, params=dict(c["params"], edges=[e]))
+            _b, e1 = lockstep(cli, cmds[:mark] + [one])
+            m = _TWO_BODIES.search(str(e1 or ""))
+            body = None
+            if m:
+                best = None
+                for name in [n.strip() for n in re.split(r",| and ", m.group(1)) if n.strip()]:
+                    b2, e2 = lockstep(cli, cmds[:mark] + [dict(one, params=dict(one["params"], body=name))])
+                    if not e2:
+                        sc = score(b2)
+                        if best is None or sc > best[0]:
+                            best = (sc, name)
+                if best is not None:
+                    body = best[1]
+                    named += 1
+            groups.setdefault(body, []).append(e)
+        for body, es in groups.items():
+            prm = dict(c["params"], edges=es)
+            if body is not None:
+                prm["body"] = body
+            out.append(dict(c, params=prm))
+    return (out, named) if named else None
+
+
+def _retry_edges(cli, cmds, mark, built, err, rec, score=None):
     """Retry a fillet or chamfer the engine refused. -> (bodies, error)
 
     First without the edges it calls smooth (up to 8), then one edge per command: SolidCraft
@@ -479,6 +523,12 @@ def _retry_edges(cli, cmds, mark, built, err, rec):
     build what Fusion had. The commands are replaced only when a retry builds; the lockstep
     comparison that follows still decides whether the result is Fusion's.
     """
+    named = _name_the_body(cli, cmds, mark, err, rec, score)
+    if named is not None:
+        cmds[mark:], rec["bodies_named"] = named
+        built, err = lockstep(cli, cmds)
+        if not err:
+            return built, None
     mine, first = cmds[mark:], err
     # 19 Dec (CNC MinenHalter Fase1, 0.7 x 6 mm): which face takes the first of two chamfer
     # distances is not recorded and SolidCraft's choice can be the other face; 6 mm on the
@@ -771,7 +821,16 @@ def translate(doc, with_constraints=False, cli=None):
         if cli and rec.get("status") == "translated" and len(cmds) > mark:
             built, err = lockstep(cli, cmds)
             if err and kind in ("FilletFeature", "ChamferFeature"):
-                built, err = _retry_edges(cli, cmds, mark, built, err, rec)
+                fb_now = step.get("bodies_after")
+
+                def _score(b, fb_now=fb_now):
+                    if not isinstance(fb_now, list):
+                        return 0
+                    fbs = _with_hidden(_without_lost([x for x in fb_now if x.get("solid") is not False]), ctx)
+                    nm, ok, _g = match_bodies(fbs, b)
+                    return nm.matched + (1000 if ok else 0)
+
+                built, err = _retry_edges(cli, cmds, mark, built, err, rec, score=_score)
             if err:
                 if kind in ("FilletFeature", "ChamferFeature"):
                     failed_cmds = cmds[mark:]  # what a left-out cosmetic feature would add later

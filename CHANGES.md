@@ -506,6 +506,12 @@ Which designs are read:
   linked design brings its sheets along (BTT HDMI5: three open bodies), so the placement never paired and was frozen
   to Fusion's state. When Fusion's list has no surface body, the rebuild's open bodies (closed false, no volume) are
   left out too. Corpus of 209: MFT-CNC_CNC-Steuerung 55 -> 56 translated, every step editable; none worse.
+- Edges where two bodies touch (19 Dec). SolidCraft refuses an edge point that lies on edges of two bodies ("name
+  the one to chamfer with `body`"); Fusion's record does not say which. Before the other retries, each such edge is
+  tried alone on each body SolidCraft names, the one pairing best with Fusion's bodies wins, and the commands are
+  grouped by body. DachFensterStuff Fase1 and cableCarWheelAxis Fase4 now stop at their real limit (chamfer larger
+  than the faces allow). Corpus of 255: AbsaugungMotorUndFilterEinheit 183 -> 185 translated, Müllschublade 87 -> 88,
+  MFT-CNC-Old 425 -> 426; none worse.
 
 ## Documentation
 

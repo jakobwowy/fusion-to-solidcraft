@@ -209,7 +209,13 @@ def emit_shell(step, out, ctx):
     t = expr(step.get("thickness"))
     if not t:
         raise Skip("no thickness expression")
-    out.append({"command": "solid.shell", "params": {"faces": pts, "thickness": t, "direction": "inside"}})
+    params = {"faces": pts, "thickness": t, "direction": "inside"}
+    # 19 Dec (TubberFilterBox Schale1): the opened bottom of the box lies where the frame below
+    # touches it; without a body the point took the frame's face and shelled the wrong body
+    only = _only_body(step, ctx)
+    if only:
+        params["body"] = only
+    out.append({"command": "solid.shell", "params": params})
     return {"faces": len(pts)}
 
 

@@ -4,7 +4,7 @@
 from f2s.errors import Skip
 from f2s.model.values import inp, op_of, prop
 from f2s.translate.context import sc_body
-from f2s.translate.sketch import match_profiles
+from f2s.translate.sketch import match_profiles, target_profiles
 
 
 def _section_profiles(item):
@@ -52,6 +52,27 @@ def _face_body(face, ctx):
     return hits[0] if len(hits) == 1 else name
 
 
+def _fill_holes(idx, name, ctx):
+    """19 Dec (TubberFilterBox Erhebung1): Fusion lofts the outer loop of a section's profile; a
+    ring-shaped profile gives a solid body there, not a wall (11.27e6 mm3 instead of 0.39e6).
+    SolidCraft keeps the hole, so the regions inside the hole are named as well: together with
+    the ring they are the area of the outer loop."""
+    found = target_profiles(name, ctx) or []
+    by_outer = {frozenset(f.get("curves") or ()): f.get("index") for f in found if f.get("curves")}
+    by_index = {f.get("index"): f for f in found}
+    out, todo = list(idx), list(idx)
+    while todo:
+        f = by_index.get(todo.pop())
+        for hole in (f or {}).get("holes") or []:
+            inner = by_outer.get(frozenset(hole))
+            if inner is None:
+                return list(idx)  # a hole no region fills: keep what Fusion named
+            if inner not in out:
+                out.append(inner)
+                todo.append(inner)
+    return out
+
+
 def emit_loft(step, out, ctx):
     """A loft through sketch profiles, each section named by its sketch and profile indices.
 
@@ -95,7 +116,7 @@ def emit_loft(step, out, ctx):
         idx = match_profiles(profs, ctx)
         if not idx:
             raise Skip(f"the profiles of a loft section were not found again in sketch {name}")
-        sections.append({"sketch": (ctx.get("sc_sketch") or {}).get(name), "profiles": idx})
+        sections.append({"sketch": (ctx.get("sc_sketch") or {}).get(name), "profiles": _fill_holes(idx, name, ctx)})
     params = {"sections": sections, "operation": op_of(step)}
     on = list(dict.fromkeys(sec["body"] for sec in sections if "body" in sec))
     if params["operation"] == "join" and len(on) > 1:

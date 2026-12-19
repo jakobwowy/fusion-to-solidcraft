@@ -460,6 +460,10 @@ Which designs are read:
   match. AbsaugungMotorUndFilterEinheit C-Anordnung1: copies of a filleted loft turned by 45 and 135 deg could not be
   measured by the kernel (see the import limits below); repeating Loft1 and Fillet3 makes each fillet in place and
   all eight ribs match. Corpus of 109: the Einheit matches Fusion in 37 instead of 25 steps; none worse.
+- Loft over a ring-shaped profile (19 Dec). Fusion lofts the outer loop of a profile with holes; SolidCraft lofted the
+  ring. The loft now also passes the regions filling each hole loop (recursively), so the section is solid
+  (TubberFilterBox loft 11,270,400 mm3, Fusion 11,270,405 mm3). Corpus of 109: TubberFilterBox matches in 14 instead
+  of 12 steps; none worse.
 
 ## Documentation
 

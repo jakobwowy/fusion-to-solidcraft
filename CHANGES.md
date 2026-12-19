@@ -488,6 +488,11 @@ Which designs are read:
   coordinates; it is now moved to where the component is built, as offset faces already were (Müllschublade Schale1
   in MüllsackHalter120LSäcke: "no face at [-80.5, 810, -282.685]"). Corpus of 109: Müllschublade 83 -> 87
   translated, 18 -> 48 steps matching Fusion; CNC-SpindleControlUnit 94 -> 95; none worse.
+- Chamfer sides swapped on retry (19 Dec). Which face takes the first of two unequal chamfer distances is not
+  recorded, and SolidCraft can pick the other face (CNC MinenHalter Fase1, 0.7 x 6 mm on a 1.3 mm wide step). When
+  the step fails, the retry swaps distance and distance2 before falling back to fewer edges. Corpus of 209: CNC
+  MinenHalter 14 -> 15 translated, final bodies now match exactly; AbsaugungMotorUndFilterEinheit 182 -> 183; none
+  worse.
 
 ## Documentation
 

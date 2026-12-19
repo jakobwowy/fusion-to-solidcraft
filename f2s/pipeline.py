@@ -480,6 +480,23 @@ def _retry_edges(cli, cmds, mark, built, err, rec):
     comparison that follows still decides whether the result is Fusion's.
     """
     mine, first = cmds[mark:], err
+    # 19 Dec (CNC MinenHalter Fase1, 0.7 x 6 mm): which face takes the first of two chamfer
+    # distances is not recorded and SolidCraft's choice can be the other face; 6 mm on the
+    # 1.3 mm wide step does not fit. The sides swapped build exactly Fusion's volume.
+    swapped = [
+        dict(c, params=dict(c["params"], distance=c["params"]["distance2"], distance2=c["params"]["distance"]))
+        if c["command"] == "solid.chamfer"
+        and c["params"].get("distance2") is not None
+        and c["params"].get("distance2") != c["params"].get("distance")
+        else c
+        for c in mine
+    ]
+    if swapped != mine:
+        b2, e2 = lockstep(cli, cmds[:mark] + swapped)
+        if not e2:
+            cmds[mark:] = swapped
+            rec["chamfer_sides_swapped"] = True
+            return b2, None
     smooth = 0
     while err and smooth < 8:
         fewer = _drop_smooth_edge(cmds[:mark] + mine, mark, err)

@@ -468,6 +468,14 @@ Which designs are read:
   distance; it was passed on as the total (65mmSpindelWassergekühlt Extrusion1: 9 mm per side, built 4.5). Such an
   extrude now carries SolidCraft's `convention: legacy_per_side`. Corpus of 109: 65mmSpindel matches Fusion in all
   5 steps and at the end; none worse.
+- Shells name their body (19 Dec). The point on an opened face can lie where another body touches it; without a body
+  SolidCraft took the neighbour's face (TubberFilterBox Schale1: the open bottom of the box sits on the frame, the
+  frame was shelled and failed, "a wall of 2 mm does not fit"). A shell on one body now names it.
+- Pairing keeps its partners (19 Dec). Among rebuilt bodies within the limits, the one paired with a Fusion body
+  after the step before now wins; only for names Fusion gives one body. Kabeldurchführung Verschieben2 turned a copy
+  onto its original, the two alike bodies swapped names, and Verschieben3 turned the original back instead of the
+  copy. Corpus of 109 (with the shell fix): Kabeldurchführung and TubberFilterBox now match Fusion at the end,
+  AbsaugungMotorUndFilterEinheit 178 -> 182 translated; none worse.
 
 ## Documentation
 

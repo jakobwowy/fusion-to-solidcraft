@@ -68,11 +68,18 @@ def _stol(sb):
     return (omit_extent_tol.get(threading.get_ident()) or {}).get(sb.get("name"), 0.0)
 
 
-def match_bodies(fusion, built, fresh=()):
+def match_bodies(fusion, built, fresh=(), prev=None):
     """Pair Fusion's bodies with the rebuild's by extent and volume. -> ({fusion: built}, ok)
 
-    fresh: names of rebuilt bodies that just came in from Fusion's state file (looser volume)."""
+    fresh: names of rebuilt bodies that just came in from Fusion's state file (looser volume).
+    prev: the pairing after the step before ({fusion name: rebuilt name}); among bodies within
+    the limits the earlier partner wins (19 Dec, Kabeldurchführung Verschieben2: a copy turned
+    onto its original, two alike bodies in one place swapped names, and the next move turned
+    the original instead of the copy). Only for names Fusion gives one body."""
     names, used = Names(), set()
+    counts = {}
+    for fb in fusion:
+        counts[fb.get("name")] = counts.get(fb.get("name"), 0) + 1
     names.pairs = [None] * len(fusion)
     for fi, fb in enumerate(fusion):
         bb, vol = fb.get("bbox_mm"), fb.get("volume_mm3")
@@ -110,6 +117,8 @@ def match_bodies(fusion, built, fresh=()):
             score = d / (1e-3 * size + 1e-3)
             if vol and sv is not None:
                 score += abs(sv - vol) / max(vtol * abs(vol), floor)
+            if prev and counts.get(fb.get("name")) == 1 and prev.get(fb.get("name")) == sb.get("name"):
+                score -= 2.0
             if best_d is None or score < best_d:
                 best, best_d = sb.get("name"), score
         if best:

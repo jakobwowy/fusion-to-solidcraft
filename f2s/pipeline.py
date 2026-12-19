@@ -47,7 +47,8 @@ def _match_inheriting(fb, built, ctx, rec):
     be off by the largest shift the feature made, in any direction (the copy may lie turned).
     Kept only when more of Fusion's bodies pair.
     """
-    names, ok, groups = match_bodies(fb, built)
+    prev = ctx.get("names") or None
+    names, ok, groups = match_bodies(fb, built, prev=prev)
     if ok:
         return names, ok, groups
     tid = threading.get_ident()
@@ -80,7 +81,7 @@ def _match_inheriting(fb, built, ctx, rec):
             break
     if not given:
         return names, ok, groups
-    names2, ok2, groups2 = match_bodies(fb, built)
+    names2, ok2, groups2 = match_bodies(fb, built, prev=prev)
     if names2.matched <= names.matched:
         off.clear()
         off.update(saved[0])
@@ -582,6 +583,7 @@ def translate(doc, with_constraints=False, cli=None):
         "cli": cli,
         "src_dir": doc.get("_dir"),
         "schema": doc.get("schema"),
+        "timeline": doc.get("timeline") or [],
     }
     vol_offset[threading.get_ident()] = {}
     omit_offset[threading.get_ident()] = {}

@@ -30,6 +30,7 @@ from f2s.translate.sketch import emit_sketch
 from f2s.translate.splitface import emit_split_face
 from f2s.translate.structure import emit_carried, emit_occurrence, emit_state_step, emit_untyped
 from f2s.translate.sweep import emit_sweep
+from f2s.translate.thread import emit_thread
 
 HANDLERS = {
     "Sketch": emit_sketch,
@@ -41,6 +42,7 @@ HANDLERS = {
     "RevolveFeature": emit_revolve,
     "LoftFeature": emit_loft,
     "SweepFeature": emit_sweep,
+    "ThreadFeature": emit_thread,
     "OffsetFacesFeature": emit_offset_faces,
     "DeleteFaceFeature": emit_delete_faces,
     "BoxFeature": emit_box,

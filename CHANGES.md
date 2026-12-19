@@ -476,6 +476,14 @@ Which designs are read:
   onto its original, the two alike bodies swapped names, and Verschieben3 turned the original back instead of the
   copy. Corpus of 109 (with the shell fix): Kabeldurchführung and TubberFilterBox now match Fusion at the end,
   AbsaugungMotorUndFilterEinheit 178 -> 182 translated; none worse.
+- Threads (19 Dec). Fusion's thread feature becomes `solid.thread`: the designation (BSP "G 1/4-19" as "G 1/4"), the
+  series, modelled or cosmetic, hand, length and offset. Fusion sets a shaft under a cosmetic metric thread to the
+  class's major diameter (M3x0.5 4g6g: 3.0 -> 2.927 mm over the whole face); the face is moved by that much first
+  when the volume Fusion lost confirms the nominal size before. A modelled internal thread is read after the cut, so
+  its points lie out in the groove; they are pulled in to the hole a Fusion hole feature drilled on that axis, else
+  to the nominal metric size. Face records name their body without the component and now find the component-named
+  body. Corpus of 109: the Linsenschraube M3 x 8 matches Fusion in every step and at the end; none worse. Black Ice
+  stops at the limit below.
 
 ## Documentation
 
@@ -498,9 +506,17 @@ All from Fusion STEP exports, SolidCraft CLI 0.41.0; worth reporting upstream wi
 - A solid whose shell is not closed (edges used by four faces) is not imported ("edge loop … is not connected").
 - Very large files are refused ("STEP file has more than 20000000 parameters").
 - `solid.scale` with unequal factors about a point on an imported body can leave a body of volume 0.
-- A circular pattern of a lofted, filleted body (8 copies about Z) leaves the copies at 45° and 225° unmeasurable:
+- A circular pattern of a lofted, filleted body (8 copies about Z) leaves the copies at +45° and +135° unmeasurable:
   "SMLib: solidcore: the definition of face 6 does not certify its net within 0"; the other six match Fusion's
   volume exactly (AbsaugungMotorUndFilterEinheit C-Anordnung1, SolidCraft 19 Dec). A plain copy turned by +45 deg fails the
   same way, -45 and 15 deg do not; the face is the blend between a cone and a plane. A pattern of the features works.
   A plain translation fails too: the joint Starr 3 moves the combined body by 0.12 mm down and face 18 then fails the
   same check.
+- A modelled internal thread on a hole drilled smaller than the thread is refused ("an G 1/4 thread does not fit a
+  5.00 mm hole"); Fusion widens the hole to the thread's minor diameter (Hardwarelabs Black Ice Gewinde1, two
+  5 mm holes, 118 deg tip). Widening the hole first with `solid.offset_face` fails next to the drill tip: "SMLib
+  offset faces: the offset is refused at face 17: face 16 beside it never meets its new surface within 1.0417 of
+  vertex 62". Both on SolidCraft CLI of 19 Dec.
+- A hole placed on the section face of a split body is refused once built: "Hole2: the reference
+  `F59:section#[F26:side:l24,F28:inner(F26:side:l24)]` no longer exists as it was picked; reselect it"
+  (Müllschublade Bohrung1 and Bohrung2 after Teilen1 and Teilen2, 19 Dec).

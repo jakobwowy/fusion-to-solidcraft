@@ -131,6 +131,14 @@ def _emit_extrude_one(step, out, ctx):
             params["through_all2"] = True
         else:
             params["direction"] = "symmetric"
+            # 19 Dec (65mmSpindelWassergekühlt Extrusion1, -9 mm): with isFullLength off Fusion's
+            # distance is each side's, SolidCraft's default the total; the sign only names the side
+            e1 = prop(step, "extentOne") or {}
+            if e1.get("isFullLength") is False and "distance" in params:
+                params["convention"] = "legacy_per_side"
+                dist = str(params["distance"]).strip()
+                if dist.startswith("-") and "+" not in dist[1:] and "-" not in dist[1:]:
+                    params["distance"] = dist[1:].strip()
     _second_side_to_object(step, params)
     d2 = expr(step.get("distance_two"))
     if d2 and "to2" not in params:

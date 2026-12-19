@@ -464,6 +464,10 @@ Which designs are read:
   ring. The loft now also passes the regions filling each hole loop (recursively), so the section is solid
   (TubberFilterBox loft 11,270,400 mm3, Fusion 11,270,405 mm3). Corpus of 109: TubberFilterBox matches in 14 instead
   of 12 steps; none worse.
+- Symmetric extrudes measured per side (19 Dec). Fusion's symmetric extent with isFullLength off gives each side's
+  distance; it was passed on as the total (65mmSpindelWassergekühlt Extrusion1: 9 mm per side, built 4.5). Such an
+  extrude now carries SolidCraft's `convention: legacy_per_side`. Corpus of 109: 65mmSpindel matches Fusion in all
+  5 steps and at the end; none worse.
 
 ## Documentation
 

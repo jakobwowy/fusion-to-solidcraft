@@ -502,6 +502,10 @@ Which designs are read:
   script changed, none worse. Fillets put back in their place that break later chamfers when the file is opened
   again (MagnetConnection Chamfer2 and Chamfer3) were checked by reopening all 15 designs with such an insert: only
   MagnetConnection, reworked by hand, so not changed here.
+- Open bodies of a linked design left out of the step check (19 Dec). The steps compare Fusion's solids only, but a
+  linked design brings its sheets along (BTT HDMI5: three open bodies), so the placement never paired and was frozen
+  to Fusion's state. When Fusion's list has no surface body, the rebuild's open bodies (closed false, no volume) are
+  left out too. Corpus of 209: MFT-CNC_CNC-Steuerung 55 -> 56 translated, every step editable; none worse.
 
 ## Documentation
 

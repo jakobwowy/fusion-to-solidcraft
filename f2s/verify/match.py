@@ -77,6 +77,11 @@ def match_bodies(fusion, built, fresh=(), prev=None):
     onto its original, two alike bodies in one place swapped names, and the next move turned
     the original instead of the copy). Only for names Fusion gives one body."""
     names, used = Names(), set()
+    if not any(fb.get("solid") is False for fb in fusion):
+        # 19 Dec (MFT-CNC_CNC-Steuerung, the linked BTT HDMI5 with three sheets): the steps compare
+        # Fusion's solids only, so the rebuild's open bodies (closed false, no volume) are left
+        # out as well; they come with the design they belong to and are compared where it is.
+        built = [sb for sb in built if not (sb.get("closed") is False and sb.get("volume_mm3") is None)]
     counts = {}
     for fb in fusion:
         counts[fb.get("name")] = counts.get(fb.get("name"), 0) + 1

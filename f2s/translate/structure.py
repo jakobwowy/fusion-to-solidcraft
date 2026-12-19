@@ -151,7 +151,13 @@ def emit_occurrence(step, out, ctx):
     after, before = step.get("bodies_after"), ctx.get("fusion_bodies") or []
     if isinstance(after, list):
         solid = [b for b in after if b.get("solid") is not False]
-        if len(solid) > len(before) and not step.get("referenced"):
+        # 19 Dec (AbsaugungMotorUndFilterEinheit, DummyFilterPlatte:1 switched off at step 50):
+        # bodies of placements switched off earlier stay in ctx["fusion_bodies"] but are not in
+        # Fusion's list, so every later empty component read as one arriving with -1 bodies.
+        # Count only what Fusion lists.
+        hid = {(b.get("name"), b.get("component")) for b in ctx.get("hidden_in_fusion") or []}
+        listed = [b for b in before if (b.get("name"), b.get("component")) not in hid]
+        if len(solid) > len(listed) and not step.get("referenced"):
             copies = _instance_copies(step, solid, before, comp, ctx)
             if copies:
                 for group, mat in copies:  # one copy per new body: a list may not name a body twice
@@ -166,10 +172,10 @@ def emit_occurrence(step, out, ctx):
         hidden = _hidden_now(step, comp, solid, before, out, ctx)
         if hidden is not None:
             return hidden
-        if len(solid) != len(before):
+        if len(solid) != len(listed):
             raise Skip(
                 "component arrives with {} bodies and no recipe for them{}".format(
-                    len(solid) - len(before), " (linked design)" if step.get("referenced") else ""
+                    len(solid) - len(listed), " (linked design)" if step.get("referenced") else ""
                 )
             )
     elif step.get("bodies") or step.get("referenced"):

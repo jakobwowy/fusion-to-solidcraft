@@ -443,6 +443,10 @@ Which designs are read:
   instead of frozen (VacuumPadRoundWithORing Fase1). Corpus of 89: 37 -> 35 frozen, editable 1078 -> 1082; none worse.
 - An empty design (no steps, no bodies in Fusion) counts as matching; MFT-CNC_WechselträgerHolder was reported as a
   mismatch (18 Dec).
+- Placements after a switched-off one (19 Dec). The bodies of a placement switched off earlier stay in the step
+  checks as hidden, but Fusion no longer lists them; every later new, empty component was therefore read as one
+  arriving with -1 bodies (AbsaugungMotorUndFilterEinheit after DummyFilterPlatte:1, 26 placements). The count now
+  leaves hidden bodies out. Corpus of 109: AbsaugungMotorUndFilterEinheit 152 -> 178 translated; none worse.
 
 ## Documentation
 

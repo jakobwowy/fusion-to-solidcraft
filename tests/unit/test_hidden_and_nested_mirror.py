@@ -31,6 +31,19 @@ class Hidden(unittest.TestCase):
     def test_visible_placement_is_not_this_case(self):
         self.assertIsNone(T._hidden_now({"visible": True}, "X", [], [{"name": "A", "component": "X"}], [], {}))
 
+    def test_later_empty_component_ignores_hidden_bodies(self):
+        # 19 Dec (AbsaugungMotorUndFilterEinheit): after DummyFilterPlatte:1 was switched off,
+        # every later new, empty component read as one arriving with -1 bodies.
+        hidden = {"name": "Körper1", "component": "DummyFilterPlatte", "visible": False}
+        listed = [{"name": "A", "component": "X"}]
+        ctx = {"components": {"X", "DummyFilterPlatte"}, "hidden_in_fusion": [hidden]}
+        ctx["fusion_bodies"] = _with_hidden(listed, ctx)
+        step = {"component": "DichtungTubber", "referenced": False, "bodies_after": list(listed)}
+        out = []
+        T.emit_occurrence(step, out, ctx)
+        self.assertEqual(out[-1]["command"], "component.create")
+        self.assertEqual(out[-1]["params"]["name"], "DichtungTubber")
+
 
 if __name__ == "__main__":
     unittest.main()

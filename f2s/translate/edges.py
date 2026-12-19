@@ -209,6 +209,10 @@ def emit_shell(step, out, ctx):
     t = expr(step.get("thickness"))
     if not t:
         raise Skip("no thickness expression")
+    from f2s.translate.sketch import placed_points
+
+    # 19 Dec (Müllschublade Schale1): points in a placed component's own coordinates
+    pts = placed_points(pts, step, ctx)
     params = {"faces": pts, "thickness": t, "direction": "inside"}
     # 19 Dec (TubberFilterBox Schale1): the opened bottom of the box lies where the frame below
     # touches it; without a body the point took the frame's face and shelled the wrong body

@@ -484,6 +484,10 @@ Which designs are read:
   to the nominal metric size. Face records name their body without the component and now find the component-named
   body. Corpus of 109: the Linsenschraube M3 x 8 matches Fusion in every step and at the end; none worse. Black Ice
   stops at the limit below.
+- Shell points in a placed component (19 Dec). The opened face worked out from the cavity lies in the component's own
+  coordinates; it is now moved to where the component is built, as offset faces already were (Müllschublade Schale1
+  in MüllsackHalter120LSäcke: "no face at [-80.5, 810, -282.685]"). Corpus of 109: Müllschublade 83 -> 87
+  translated, 18 -> 48 steps matching Fusion; CNC-SpindleControlUnit 94 -> 95; none worse.
 
 ## Documentation
 

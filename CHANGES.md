@@ -476,3 +476,6 @@ All from Fusion STEP exports, SolidCraft CLI 0.41.0; worth reporting upstream wi
 - A solid whose shell is not closed (edges used by four faces) is not imported ("edge loop … is not connected").
 - Very large files are refused ("STEP file has more than 20000000 parameters").
 - `solid.scale` with unequal factors about a point on an imported body can leave a body of volume 0.
+- A circular pattern of a lofted, filleted body (8 copies about Z) leaves the copies at 45° and 225° unmeasurable:
+  "SMLib: solidcore: the definition of face 6 does not certify its net within 0"; the other six match Fusion's
+  volume exactly (AbsaugungMotorUndFilterEinheit C-Anordnung1, SolidCraft 19 Dec).

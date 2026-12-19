@@ -91,3 +91,26 @@ def emit_circ_pattern(step, out, ctx):
         params["alignment"] = "center"
     out.append({"command": "solid.pattern.circular", "params": params})
     return {"pattern": sorted(k for k in params if k in ("features", "bodies"))[0]}
+
+
+def as_feature_pattern(cmds, ctx):
+    """19 Dec: a body pattern (one command) as a pattern of the features that built its bodies,
+    when those features touched nothing else. -> [command] or None"""
+    if len(cmds) != 1 or not str(cmds[0].get("command", "")).startswith("solid.pattern."):
+        return None
+    params = cmds[0].get("params") or {}
+    bodies = params.get("bodies")
+    if not bodies:
+        return None
+    per_body = ctx.get("sc_body_features") or {}
+    per_feat = ctx.get("sc_feature_bodies") or {}
+    feats = []
+    for b in bodies:
+        for f in per_body.get(b) or []:
+            if f not in feats:
+                feats.append(f)
+    if not feats or any(not (per_feat.get(f) or set()) <= set(bodies) for f in feats):
+        return None
+    alt = {k: v for k, v in params.items() if k != "bodies"}
+    alt["features"] = feats
+    return [{"command": cmds[0]["command"], "params": alt}]

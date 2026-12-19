@@ -91,6 +91,26 @@ def _match_inheriting(fb, built, ctx, rec):
     return names2, ok2, groups2
 
 
+def _body_key(b):
+    return (round(b.get("volume_mm3") or b.get("volume") or 0, 6), json.dumps(b.get("bbox"), sort_keys=True))
+
+
+def _note_body_features(before, after, made, ctx):
+    """19 Dec: which rebuilt bodies the features a step became created or changed
+    (ctx["sc_body_features"] body -> features, ctx["sc_feature_bodies"] feature -> bodies), so a
+    body pattern can be tried again as a pattern of those features (f2s.translate.patterns)."""
+    if not made or after is None:
+        return
+    old = {b.get("name"): _body_key(b) for b in before or []}
+    touched = [b.get("name") for b in after if old.get(b.get("name")) != _body_key(b)]
+    per_body = ctx.setdefault("sc_body_features", {})
+    per_feat = ctx.setdefault("sc_feature_bodies", {})
+    for f in made:
+        per_feat.setdefault(f, set()).update(touched)
+    for n in touched:
+        per_body.setdefault(n, []).extend(f for f in made if f not in per_body.get(n, []))
+
+
 def _with_hidden(bodies, ctx):
     """Fusion's bodies plus those of placements it switched off (18 Dec, f2s.translate.
     structure._hidden_now): they are still there, only no longer listed."""
@@ -773,6 +793,7 @@ def translate(doc, with_constraints=False, cli=None):
                         else:
                             built = built2
                             rec["doubles_removed"] = len(doubles)
+                _note_body_features(ctx.get("built"), built, made, ctx)
                 ctx["built"] = built
                 fb = step.get("bodies_after")
                 if isinstance(fb, list):
@@ -805,6 +826,28 @@ def translate(doc, with_constraints=False, cli=None):
                             built = built2
                             names, ok, groups = match_bodies(fb, built)
                             rec["pattern_instances_removed"] = len(extra)
+                    if not ok and kind.endswith("PatternFeature"):
+                        # 19 Dec (AbsaugungMotorUndFilterEinheit C-Anordnung1): copies of a
+                        # filleted loft turned by some angles cannot be measured by the kernel;
+                        # repeating the features that built the body makes each fillet in place.
+                        from f2s.translate.patterns import as_feature_pattern
+
+                        alt = as_feature_pattern(cmds[mark:], ctx)
+                        if alt:
+                            keep = cmds[mark:]
+                            cmds[mark:] = alt
+                            built2, err2 = lockstep(cli, cmds)
+                            names2 = ok2 = groups2 = None
+                            if not err2:
+                                names2, ok2, groups2 = _match_inheriting(fb, built2, ctx, rec)
+                            if err2 or names2.matched <= names.matched:
+                                cmds[mark:] = keep
+                                lockstep(cli, cmds)
+                                rec["feature_pattern_tried"] = (err2 or "no closer to Fusion")[:200]
+                            else:
+                                built, names, ok, groups = built2, names2, ok2, groups2
+                                ctx["built"] = built
+                                rec["feature_pattern"] = alt[0]["params"]["features"]
                     if not ok:
                         # 16 Dec: a feature in a component placed more than once (f2s.twins)
                         from f2s.twins import twin_commands, twin_copies

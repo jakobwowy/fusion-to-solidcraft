@@ -454,6 +454,12 @@ Which designs are read:
   worse (178 -> 177 translated): Schale3 and Fase4 now fail to build, both far past the first divergence, where 9 of
   43 bodies matched before. Only three extrudes in the corpus have such an offset; ConnectorsToFemale1 Extrude7
   still fails ("the profile reaches past the offset surface of the To face").
+- Body patterns tried again as feature patterns (19 Dec). When a pattern of bodies does not come out as Fusion has
+  it, the same pattern is tried over the features that built those bodies (each step notes which rebuilt bodies
+  its features created or changed), provided those features touched nothing else; it is kept when more bodies
+  match. AbsaugungMotorUndFilterEinheit C-Anordnung1: copies of a filleted loft turned by 45 and 135 deg could not be
+  measured by the kernel (see the import limits below); repeating Loft1 and Fillet3 makes each fillet in place and
+  all eight ribs match. Corpus of 109: the Einheit matches Fusion in 37 instead of 25 steps; none worse.
 
 ## Documentation
 
@@ -478,4 +484,5 @@ All from Fusion STEP exports, SolidCraft CLI 0.41.0; worth reporting upstream wi
 - `solid.scale` with unequal factors about a point on an imported body can leave a body of volume 0.
 - A circular pattern of a lofted, filleted body (8 copies about Z) leaves the copies at 45° and 225° unmeasurable:
   "SMLib: solidcore: the definition of face 6 does not certify its net within 0"; the other six match Fusion's
-  volume exactly (AbsaugungMotorUndFilterEinheit C-Anordnung1, SolidCraft 19 Dec).
+  volume exactly (AbsaugungMotorUndFilterEinheit C-Anordnung1, SolidCraft 19 Dec). A plain copy turned by +45 deg fails the
+  same way, -45 and 15 deg do not; the face is the blend between a cone and a plane. A pattern of the features works.

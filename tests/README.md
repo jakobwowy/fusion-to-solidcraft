@@ -20,6 +20,11 @@ fourth only for the better.
        python3 tests/corpus/regress.py run CORPUS OUT_AFTER       # on the change
        python3 tests/corpus/regress.py diff OUT_BEFORE OUT_AFTER
 
+   For a change to one part of the translator, run only the designs it can touch, with what they
+   link: `run CORPUS OUT --entity ShellFeature`, `--script-has plane.anchor --base OUT_BEFORE`
+   or `--design NAME` (options add up; `diff` then compares only that part). Minutes instead of
+   half an hour; the whole corpus before a migration is closed.
+
    Exit 0: every script identical. Exit 1: scripts changed, no design worse. Exit 2: a design got
    worse or went missing. The corpus is design data and stays out of this repository; export the
    intermediate states for it (`next_pass.py`) so the frozen-state path is exercised too.

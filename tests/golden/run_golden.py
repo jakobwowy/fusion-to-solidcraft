@@ -971,6 +971,51 @@ def case_sweep_along_line():
     return doc, math.pi * R * R * L, 3
 
 
+def case_face_sketch_turned():
+    """A sketch on a side face whose own axes SolidCraft turns when it attaches it (20 Dec).
+
+    The start face of an extrusion from YZ, at x 0, looks along -x; Fusion's sketch has x_dir (0, -1, 0), y_dir (0, 0, 1). A new
+    attachment there comes with an anchor of its own (x_axis [-1, 0]), and taking the reported plane
+    for the face's base frame turned the sketch by 180 deg: the off-centre boss then left the face
+    (Makita adapter, Skizze4). The bounding box tells the two apart, the volume does not.
+    """
+    L, H, T, D = 40.0, 10.0, 10.0, 5.0
+    sk1 = sketch_rect(L, H)  # on YZ: world y 0..40, z 0..10, extruded along +x
+    sk1["plane"] = {"name": "YZ", "kind": "ConstructionPlane"}
+    sk1["transform"] = [0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+    sk2 = sketch_rect(8.0, 4.0, name="Sketch2", x0=-12.0, y0=2.0)  # on the start face: y 4..12, z 2..6
+    sk2["plane"] = {"name": "Plane1", "kind": "ConstructionPlane"}
+    sk2["transform"] = [0.0, 0.0, -1.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+    doc = design(
+        "FaceSketchTurned",
+        [],
+        [
+            {"index": 0, "name": "Sketch1", "entity": "Sketch", "suppressed": False, "sketch": sk1},
+            {
+                "index": 1,
+                "name": "Extrude1",
+                "entity": "ExtrudeFeature",
+                "suppressed": False,
+                "distance": {"expression": "10 mm", "value_mm": T},
+                "operation": "3",
+                "profiles": [{"sketch": "Sketch1", "point": [L / 2, H / 2], "area_mm2": L * H}],
+            },
+            {"index": 2, "name": "Sketch2", "entity": "Sketch", "suppressed": False, "sketch": sk2},
+            {
+                "index": 3,
+                "name": "Extrude2",
+                "entity": "ExtrudeFeature",
+                "suppressed": False,
+                "distance": {"expression": "5 mm", "value_mm": D},
+                "operation": "0",
+                "profiles": [{"sketch": "Sketch2", "point": [-8.0, 4.0], "area_mm2": 32.0}],
+            },
+        ],
+    )
+    box = {"min": [-D, 0.0, 0.0], "max": [T, L, H]}
+    return doc, L * H * T + 32.0 * D, 4, box
+
+
 CASES = [
     case_rounded_plate,
     case_chamfered_block,
@@ -992,6 +1037,7 @@ CASES = [
     case_through_all_cut,
     case_loft_frustum,
     case_sweep_along_line,
+    case_face_sketch_turned,
 ]
 
 
@@ -1038,6 +1084,17 @@ def main():
 
         with open(os.path.splitext(sj)[0] + ".coverage.json", encoding="utf-8") as fh:
             cov = json.load(fh)
+
+        if name == "FaceSketchTurned":
+            # the sketch must end up attached to the face: a turned anchor changes the bodies, the
+            # attachment is then dropped and the sketch stays a fixed plane (no longer follows the face)
+            with open(sj, encoding="utf-8") as fh:
+                script = json.load(fh)["commands"]
+            if not any(
+                c["command"] == "sketch.create" and isinstance(c["params"].get("plane"), dict) and "face" in c["params"]["plane"]
+                for c in script
+            ):
+                failures.append((name, "Sketch2 not attached to the face"))
 
         if cov["steps_translated"] != expected_steps:
             failures.append(

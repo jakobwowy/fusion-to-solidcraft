@@ -1397,26 +1397,67 @@ def _attach_faces(cmds, cli, runner):
                 why[re.sub(r"step \d+ ", "", str(err or "no reply"))[:200]] += 1
                 continue
             try:
-                pl = res2[-1]["definition"]["plane"]["plane"]
+                pdef = res2[-1]["definition"]["plane"]
+                pl = pdef["plane"]
                 xa, ya, oa = pl["x_dir"], pl["y_dir"], pl["origin"]
             except Exception:
                 why["no plane in the reply"] += 1
                 continue
             na = frame_normal(pl)
-            d = [of[k] - oa[k] for k in range(3)]
-            if dot(nf, na) < 0.999999 or abs(dot(d, na)) > 1e-6:
+            if dot(nf, na) < 0.999999 or abs(dot([of[k] - oa[k] for k in range(3)], na)) > 1e-6:
                 why["other side of the face" if dot(nf, na) < 0 else "not this plane"] += 1
                 continue
-            edit = {
-                "command": "timeline.edit",
-                "params": {
-                    "feature": sid,
-                    "set": {
-                        "plane.anchor.x_axis": [round(dot(xf, xa), 12), round(dot(xf, ya), 12)],
-                        "plane.anchor.coordinates": [round(dot(d, xa), 9), round(dot(d, ya), 9)],
+            # 20 Dec: SolidCraft gives a new attachment an anchor of its own (x_axis [-1, 0] on some
+            # faces) and reports the plane with it applied, while timeline.edit sets the anchor
+            # against the face's base frame. Taking the reported plane for the base turned such
+            # sketches by 180 deg (Makita adapter, Skizze4); go back to the base frame first.
+            anc = pdef.get("anchor") or {}
+            a, b = (anc.get("x_axis") or [1.0, 0.0])[:2]
+            cx, cy = (anc.get("coordinates") or [0.0, 0.0])[:2]
+            xb = [a * xa[k] - b * ya[k] for k in range(3)]
+            yb = [b * xa[k] + a * ya[k] for k in range(3)]
+            edit = None
+            # the anchor's coordinates: tried in the base frame, then along the anchored axes
+            for ob, ax2 in (
+                ([oa[k] - cx * xb[k] - cy * yb[k] for k in range(3)], (xb, yb)),
+                ([oa[k] - cx * xa[k] - cy * ya[k] for k in range(3)], None),
+            ):
+                d = [of[k] - ob[k] for k in range(3)]
+                xy = [dot(xf, xb), dot(xf, yb)]
+                co = [dot(d, xb), dot(d, yb)] if ax2 else None
+                if co is None:
+                    # coordinates along the anchored axes: those of the new anchor
+                    c_, s_ = xy
+                    xn = [c_ * xb[k] + s_ * yb[k] for k in range(3)]
+                    yn = [-s_ * xb[k] + c_ * yb[k] for k in range(3)]
+                    co = [dot(d, xn), dot(d, yn)]
+                cand_edit = {
+                    "command": "timeline.edit",
+                    "params": {
+                        "feature": sid,
+                        "set": {
+                            "plane.anchor.x_axis": [round(xy[0], 12), round(xy[1], 12)],
+                            "plane.anchor.coordinates": [round(co[0], 9), round(co[1], 9)],
+                        },
                     },
-                },
-            }
+                }
+                res3, err = runner.run(
+                    ["run", "--results"],
+                    probe + [cand_edit, {"command": "sketch.inspect", "params": {"sketch": sid}}],
+                    i,
+                )
+                try:
+                    # sketch.inspect gives the frame with the anchor applied; timeline.inspect does not
+                    p3 = res3[-1]["plane"]
+                except Exception:
+                    continue
+                # the sketch must now lie in Fusion's frame: same x axis, same origin
+                if dot(p3["x_dir"], xf) > 0.999999 and sum((p3["origin"][k] - of[k]) ** 2 for k in range(3)) < 1e-10:
+                    edit = cand_edit
+                    break
+            if edit is None:
+                why["anchor does not give Fusion's frame"] += 1
+                continue
             trial = new[:i] + [probe[-1], edit] + new[i + 1 :]
             # each attachment on its own must leave the bodies as they were (one that does not
             # used to take all the others of the design down with it)

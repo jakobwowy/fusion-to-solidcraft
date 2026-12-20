@@ -512,6 +512,18 @@ Which designs are read:
   grouped by body. DachFensterStuff Fase1 and cableCarWheelAxis Fase4 now stop at their real limit (chamfer larger
   than the faces allow). Corpus of 255: AbsaugungMotorUndFilterEinheit 183 -> 185 translated, Müllschublade 87 -> 88,
   MFT-CNC-Old 425 -> 426; none worse.
+- Pipe, draft, shell faces, combine tools, zero-length lines (20 Dec). `PipeFeature` becomes `solid.pipe`: the path
+  is read as a sweep's, the section size is the diameter, a hollow pipe gets the section thickness as its wall
+  (circular section over the whole path only). A draft takes its neutral plane from the recorded face instead of
+  always XY, moves the face points, recorded after the draft, back by height times tan(angle), and tries both pull
+  sides and each face alone; the variant closest to Fusion's bodies stays (SolidCraft refuses to draft a cone whose
+  apex lies between the neutral plane and the face, which Fusion's tangent chain takes in). A shell opens the faces
+  read before the step (`inputEntities`) before the box guess. A combine leaves out a tool that is still there after
+  the step, same volume and box under any name (Fusion's tool list is read at the end of the timeline). A sketch
+  line of zero length is skipped: SolidCraft took it as the end of the sketch. Corpus of 255: Curved_pipe 13 -> 23
+  translated, CableSlider now matches Fusion, AbsaugungSchlauchAnschluss100mm 14 -> 15 (draft −21.8 % -> −2.96 %,
+  the chamfer cone Fusion drafts along is the kernel limit), StaubsaugerRoboterDockAnschluss 59 -> 62; none worse.
+  `CoilFeature` stays untranslated: Fusion's API gives a coil no dimensions.
 
 ## Documentation
 

@@ -80,3 +80,30 @@ def emit_sweep(step, out, ctx):
         params["twist"] = tw
     out.append({"command": "solid.sweep", "params": params})
     return {"path": "sketch" if "path_sketch" in keys else "edges"}
+
+
+def emit_pipe(step, out, ctx):
+    """A pipe: a circle of the section size swept along a path, hollow with the section thickness.
+
+    20 Dec (Curved_pipe_internal_weld Pipe1, Pipe2): the path is recorded as a sweep's is.
+    Fusion's section size is the circle's diameter. Only a circular section over the whole
+    path is translated; square and triangular sections and a partial length are not.
+    """
+    if prop(step, "sectionType") not in (0, None):
+        raise Skip("pipe with a square or triangular section not translated yet")
+    dist = prop(step, "distanceOne")
+    if isinstance(dist, dict) and abs((dist.get("value") or 1.0) - 1.0) > 1e-9:
+        raise Skip("pipe over part of its path not translated yet")
+    size = expr(prop(step, "sectionSize"))
+    if not size:
+        raise Skip("pipe without a section size")
+    keys = _path(step, ctx)
+    params = {"diameter": size, "operation": op_of(step)}
+    if prop(step, "isHollow"):
+        wall = expr(prop(step, "sectionThickness"))
+        if not wall:
+            raise Skip("hollow pipe without a section thickness")
+        params["wall"] = wall
+    params.update(keys)
+    out.append({"command": "solid.pipe", "params": params})
+    return {"path": "sketch" if "path_sketch" in keys else "edges"}

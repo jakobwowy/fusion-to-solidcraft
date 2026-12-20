@@ -219,7 +219,16 @@ def emit_sketch(step, out, ctx):
         kind = c.get("type")
         cons = bool(c.get("construction"))
         try:
-            if kind == "line" and c.get("start") and c.get("end"):
+            if (
+                kind == "line"
+                and c.get("start")
+                and c.get("end")
+                and math.hypot(c["start"][0] - c["end"][0], c["start"][1] - c["end"][1]) < 1e-7
+            ):
+                # 20 Dec (Curved_pipe_internal_weld Skizze1): a line of zero length, which
+                # SolidCraft takes as the end of the sketch; every later curve was refused
+                raise ValueError("zero-length line")
+            elif kind == "line" and c.get("start") and c.get("end"):
                 out.append(
                     {
                         "command": "sketch.line",

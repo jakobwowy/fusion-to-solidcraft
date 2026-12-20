@@ -32,6 +32,33 @@ def emit_move(step, out, ctx):
     return {"bodies": names}
 
 
+def _tools_left_alone(step, ins, tools):
+    """Tool bodies that are still there after the step, unchanged, under any name.
+
+    20 Dec (CableSliderAbsaugungsSchlauch Kombinieren1): Fusion lists two tools, but the second
+    is still a body of its own after the step (Körper2, then Körper5, same volume and box) and a
+    later combine takes it. Fusion's tool list is read with the timeline at its end; a body
+    left as it was did not take part.
+    """
+    after = step.get("bodies_after")
+    if not isinstance(after, list):
+        return []
+    items = [
+        it.get("body") or {}
+        for it in (ins.get("toolBodies") or {}).get("items") or []
+        if isinstance(it, dict)
+    ]
+
+    def same(a, b):
+        va, vb = a.get("volume_mm3"), b.get("volume_mm3")
+        if not va or not vb or abs(va - vb) > 1e-6 * max(va, vb):
+            return False
+        ba, bb = a.get("bbox_mm"), b.get("bbox_mm")
+        return bool(ba and bb) and all(abs(ba[i][k] - bb[i][k]) < 1e-6 for i in range(2) for k in range(3))
+
+    return [b.get("name") for b in items if b.get("name") in tools and any(same(b, a) for a in after)]
+
+
 def emit_combine(step, out, ctx):
     x = _x(step)
     ins = x.get("inputs") or {}
@@ -44,6 +71,9 @@ def emit_combine(step, out, ctx):
         raise Skip("combine operation {} unknown".format(step.get("operation")))
     if len(sc_bodies(target[0], ctx)) > 1:
         raise Skip(f"combine target {target[0]} is several separate lumps in the rebuild")
+    left = _tools_left_alone(step, ins, tools)
+    if left and not step.get("keep_tools") and len(left) < len(tools):
+        tools = [t for t in tools if t not in left]
     params = {
         "target": sc_body(target[0], ctx),
         "tools": [b for n in tools for b in sc_bodies(n, ctx)],

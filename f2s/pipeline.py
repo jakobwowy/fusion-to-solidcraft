@@ -514,6 +514,42 @@ def _name_the_body(cli, cmds, mark, err, rec, score):
     return (out, named) if named else None
 
 
+def _pick_draft(cli, cmds, mark, built, err, variants, step, ctx, rec):
+    """Of the draft's variants (f2s.translate.edges.emit_draft), keep the one closest to Fusion.
+
+    Closest means the most bodies paired with Fusion's, then the smallest gap between the
+    rebuilt and Fusion's total volume. -> (bodies, error)
+    """
+    fb = step.get("bodies_after")
+    if not isinstance(fb, list):
+        return built, err
+    fbs = _with_hidden(_without_lost([x for x in fb if x.get("solid") is not False]), ctx)
+    want = sum(x.get("volume_mm3") or 0.0 for x in fbs)
+
+    def score(b):
+        nm, ok, _g = match_bodies(fbs, b)
+        vol = sum(x.get("volume_mm3") or 0.0 for x in b)
+        return (1 if ok else 0, nm.matched, -abs(vol - want))
+
+    best = None if err else (score(built), cmds[mark:], built, 0)
+    for i, v in enumerate(variants, 1):
+        b2, e2 = lockstep(cli, cmds[:mark] + [v])
+        if e2:
+            continue
+        sc = score(b2)
+        if best is None or sc > best[0]:
+            best = (sc, [v], b2, i)
+    if best is None:
+        return built, err
+    cmds[mark:] = best[1]
+    if best[3]:
+        rec["draft_variant"] = best[3]
+        faces = best[1][0]["params"]["faces"]
+        if len(faces) < (step.get("face_points") and len(step["face_points"]) or 0):
+            rec["draft_faces_dropped"] = len(step["face_points"]) - len(faces)
+    return best[2], None
+
+
 def _retry_edges(cli, cmds, mark, built, err, rec, score=None):
     """Retry a fillet or chamfer the engine refused. -> (bodies, error)
 
@@ -831,6 +867,9 @@ def translate(doc, with_constraints=False, cli=None):
                     return nm.matched + (1000 if ok else 0)
 
                 built, err = _retry_edges(cli, cmds, mark, built, err, rec, score=_score)
+            variants = ctx.pop("draft_variants", None)
+            if kind == "DraftFeature" and variants:
+                built, err = _pick_draft(cli, cmds, mark, built, err, variants, step, ctx, rec)
             if err:
                 if kind in ("FilletFeature", "ChamferFeature"):
                     failed_cmds = cmds[mark:]  # what a left-out cosmetic feature would add later

@@ -204,8 +204,23 @@ def _opened_faces(step, ctx):
     return pts or None
 
 
+def _input_face_points(step, key):
+    """Points on the faces a step took as input, read before the step, or None."""
+    ins = inp(step, key)
+    if not (isinstance(ins, dict) and ins.get("_") == "list" and ins.get("items")):
+        return None
+    if ins.get("count") != len(ins["items"]):
+        return None
+    pts = [it["face"].get("point") for it in ins["items"] if isinstance(it, dict) and it.get("_") == "face"]
+    return pts if len(pts) == len(ins["items"]) and all(pts) else None
+
+
 def emit_shell(step, out, ctx):
-    pts = _opened_faces(step, ctx) or step.get("face_points") or []
+    # 20 Dec (StaubsaugerRoboterDockAnschluss Schale1): the opened faces as read before the step
+    # come first; the cavity's box missed the top of a lofted body ("no face at")
+    pts = (
+        _input_face_points(step, "inputEntities") or _opened_faces(step, ctx) or step.get("face_points") or []
+    )
     t = expr(step.get("thickness"))
     if not t:
         raise Skip("no thickness expression")
@@ -223,14 +238,84 @@ def emit_shell(step, out, ctx):
     return {"faces": len(pts)}
 
 
+def _undrafted(face, p, n0, nn, tan_a, sign):
+    """Where a drafted face's point lay before the draft, or p where that cannot be told.
+
+    A draft tilts each face about its line in the neutral plane, so a point at height h above
+    that plane moved by h * tan(angle) across the pull direction: radially for a cone around an
+    axis along the pull (a drafted cylinder or chamfer cone), along the in-plane normal for a
+    plane. Which way it moved depends on the side Fusion pulled; sign picks one.
+    """
+    surf = face.get("surface") or {}
+    h = sum((p[k] - n0[k]) * nn[k] for k in range(3))
+    if surf.get("type") == "Cone" and surf.get("origin") and surf.get("axis"):
+        ax = surf["axis"]
+        if abs(abs(sum(ax[k] * nn[k] for k in range(3))) - 1.0) > 1e-6:
+            return p
+        d = [p[k] - surf["origin"][k] for k in range(3)]
+    elif surf.get("type") == "Plane" and surf.get("normal"):
+        d = list(surf["normal"])
+    else:
+        return p
+    along = sum(d[k] * nn[k] for k in range(3))
+    d = [d[k] - along * nn[k] for k in range(3)]
+    ln = sum(v * v for v in d) ** 0.5
+    if ln < 1e-9:
+        return p
+    s = sign * abs(h) * tan_a / ln
+    return [round(p[k] - s * d[k], 9) for k in range(3)]
+
+
 def emit_draft(step, out, ctx):
+    """A draft about a neutral plane.
+
+    20 Dec (AbsaugungSchlauchAnschluss100mm Verjüngung1, the only draft in the corpus): the
+    recorded face points lie on the faces after the draft ("no face at"), so they are moved
+    back by the draft. Fusion's pull side is not recorded; the variants with the other pull and
+    the other shift, and each face alone (SolidCraft refuses to draft a cone whose apex lies
+    between the neutral plane and the face, which Fusion's tangent chain can take in), go to
+    the pipeline, which keeps the one closest to Fusion's bodies.
+    """
+    import math
+
     pts = step.get("face_points")
     if not pts:
         raise Skip("no face geometry captured")
     a = expr(step.get("angle"))
     if not a:
         raise Skip("no draft angle expression")
-    out.append({"command": "solid.draft", "params": {"faces": pts, "angle": a, "neutral": "XY"}})
+    x = step.get("x") or {}
+    n0, nn = step.get("neutral_point"), step.get("neutral_normal")
+    if not (n0 and nn):
+        out.append({"command": "solid.draft", "params": {"faces": pts, "angle": a, "neutral": "XY"}})
+        return {"faces": len(pts)}
+    rad = (((x.get("props") or {}).get("draftDefinition") or {}).get("angle") or {}).get("value")
+    faces = [f for f in x.get("faces") or [] if isinstance(f, dict) and f.get("point")]
+    if len(faces) != len(pts) or not isinstance(rad, (int, float)):
+        faces = [{"point": q} for q in pts]
+        rad = 0.0
+    tan_a = math.tan(rad)
+    from f2s.translate.sketch import placed_points
+
+    variants = []
+    for sign in (1.0, -1.0):
+        moved = [_undrafted(f, f["point"], n0, nn, tan_a, sign) for f in faces]
+        moved = placed_points(moved, step, ctx)
+        for pull in (1.0, -1.0):
+            sets = [moved] + ([[q] for q in moved] if 1 < len(moved) <= 4 else [])
+            for fs in sets:
+                prm = {
+                    "faces": fs,
+                    "angle": a,
+                    "neutral": {"origin": list(n0), "normal": list(nn)},
+                    "pull": [pull * v for v in nn],
+                }
+                only = _only_body(step, ctx)
+                if only:
+                    prm["body"] = only
+                variants.append({"command": "solid.draft", "params": prm})
+    out.append(variants[0])
+    ctx["draft_variants"] = variants[1:]
     return {"faces": len(pts)}
 
 

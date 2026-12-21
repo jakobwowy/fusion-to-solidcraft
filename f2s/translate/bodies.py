@@ -316,6 +316,12 @@ def emit_split(step, out, ctx):
     ):
         # a curved face: SolidCraft splits along that face's surface, extended
         tool = {"body": sc_body(t["face"]["body"], ctx), "point": t["face"]["point"]}
+    if not plane and not tool and isinstance(t, dict) and t.get("_") == "body" and (t.get("body") or {}).get("name"):
+        # 21 Dec (KehrAbsaugung Teilen1): a strip split by the shelled housing it runs through
+        tb = sc_body(t["body"]["name"], ctx)
+        for n in names:
+            out.append({"command": "solid.split_body", "params": {"body": sc_body(n, ctx), "tool_bodies": [tb]}})
+        return {"bodies": names, "tool": "body"}
     if not plane and not tool:
         raise Skip("split tool is not a plane or a face of a body")
     more = _more_cut_planes(step, ctx, names, plane)

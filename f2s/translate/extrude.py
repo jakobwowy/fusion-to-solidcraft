@@ -93,7 +93,9 @@ def _emit_extrude_one(step, out, ctx):
             if full and (len(full) == step["profile_count"] or len(full) == len(faces)):
                 faces = full
             else:
-                raise Skip("only {} of {} profile faces were recorded".format(len(faces), step["profile_count"]))
+                raise Skip(
+                    "only {} of {} profile faces were recorded".format(len(faces), step["profile_count"])
+                )
         params.update({"faces": [f["point"] for f in faces], "operation": op_of(step)})
         owners = {f.get("body") for f in faces if f.get("body")}
         if len(owners) == 1:
@@ -388,6 +390,16 @@ def _through_side(step, ctx):
             return None
         if max(ds) <= 1e-6 and min(ds) < -1e-6:
             return "negative"
+        # 21 Dec (Messerhalter Extrude2): a slot cut from a slanted side face; the box of the
+        # slanted body reaches both sides of the plane. Its centre of mass does not: it lies on the
+        # side the feature worked on. isPositiveDirection said the opposite here.
+        coms = [b.get("center_of_mass") for b in (step.get("x") or {}).get("bodies") or []]
+        if coms and all(coms):
+            cs = [offset_along(c, built["origin"], n) for c in coms]
+            if min(cs) > 1e-3:
+                return None
+            if max(cs) < -1e-3:
+                return "negative"
     pos = prop(step, "extentOne", "isPositiveDirection")
     if pos is None:
         return None

@@ -149,13 +149,19 @@ def open_steps(cov):
             why = ((s.get("lockstep_before_freeze") or {}).get("why") or [None])[0]
             if why:
                 raw = f"{raw}: {why}"
+        outcome = OUTCOME.get(st, st)
+        kept = (s.get("omitted") or {}).get("edge_sets_kept")
+        if st == "omitted" and kept:
+            # 21 Dec: the edge sets that built stay in the rebuild, only the refused ones are left out
+            left = len((s.get("omitted") or {}).get("commands") or [])
+            outcome = f"partly left out: {kept} of {kept + left} edge sets built, the rest to be added later"
         out.append(
             {
                 "index": s.get("index"),
                 "name": s.get("name"),
                 "entity": s.get("entity"),
                 "status": st,
-                "outcome": OUTCOME.get(st, st),
+                "outcome": outcome,
                 "category": cat,
                 "explanation": text,
                 "raw": _short(raw),

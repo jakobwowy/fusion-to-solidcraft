@@ -570,7 +570,9 @@ def _retry_edges(cli, cmds, mark, built, err, rec, score=None):
     # distances is not recorded and SolidCraft's choice can be the other face; 6 mm on the
     # 1.3 mm wide step does not fit. The sides swapped build exactly Fusion's volume.
     swapped = [
-        dict(c, params=dict(c["params"], distance=c["params"]["distance2"], distance2=c["params"]["distance"]))
+        dict(
+            c, params=dict(c["params"], distance=c["params"]["distance2"], distance2=c["params"]["distance"])
+        )
         if c["command"] == "solid.chamfer"
         and c["params"].get("distance2") is not None
         and c["params"].get("distance2") != c["params"].get("distance")
@@ -625,6 +627,58 @@ def _retry_edges(cli, cmds, mark, built, err, rec, score=None):
     if smooth:
         rec["smooth_edges_dropped"] = smooth
     return built, None
+
+
+MAX_PARTIAL_EDGE_SETS = 6
+
+
+def _edge_sets_apart(cli, cmds, mark):
+    """Which edge sets of a refused fillet or chamfer build on their own. -> (kept, failed)
+
+    21 Dec (KabelClip Fase3, two sets): Fusion builds all sets in one operation, here each set
+    is its own command; one set the kernel refuses took the others with it. Each set is tried
+    after the ones that built, in timeline order."""
+    mine = cmds[mark:]
+    if not 1 < len(mine) <= MAX_PARTIAL_EDGE_SETS or any(
+        c["command"] not in ("solid.fillet", "solid.chamfer") for c in mine
+    ):
+        return [], mine
+    kept, failed = [], []
+    for c in mine:
+        _b, e = lockstep(cli, cmds[:mark] + kept + [c])
+        (failed if e else kept).append(c)
+    return kept, failed
+
+
+def _keep_partial(kept, cmds, ctx, cli, rec, step):
+    """Put the edge sets that build back after the rest of the feature was left out. The
+    allowance for the missing edges (omit_offset) shrinks by what they took off each body.
+    -> True when kept; else nothing changes"""
+    if not kept or ctx.get("built") is None:
+        return False
+    built, err = lockstep(cli, cmds + kept)
+    if err or built is None:
+        return False
+    old = {b.get("name"): b.get("volume_mm3") or 0.0 for b in ctx["built"]}
+    new = {b.get("name"): b.get("volume_mm3") or 0.0 for b in built}
+    if set(old) != set(new):
+        return False
+    off = omit_offset.setdefault(threading.get_ident(), {})
+    saved = dict(off)
+    for nm in (b["rebuilt"] for b in rec["omitted"]["bodies"]):
+        if nm in new:
+            off[nm] = off.get(nm, 0.0) + new[nm] - old[nm]
+    after = _without_lost([b for b in step.get("bodies_after") or [] if b.get("solid") is not False])
+    names, ok, groups = match_bodies(_with_hidden(after, ctx), built)
+    if not ok:
+        off.clear()
+        off.update(saved)
+        return False
+    cmds.extend(kept)
+    ctx.update(built=built, names=names, groups=groups)
+    rec["omitted"]["edge_sets_kept"] = len(kept)
+    rec["commands"] = len(kept)
+    return True
 
 
 def _drop_if_no_effect_in_fusion(step, cmds, mark, ctx, cli, rec):
@@ -796,6 +850,7 @@ def translate(doc, with_constraints=False, cli=None):
         handler = None if st0.get("mesh_base") else HANDLERS.get(kind)
         mark = len(cmds)
         failed_cmds = None
+        partial_kept = None  # edge sets of a refused fillet or chamfer that build alone
         # what stands before this step: a frozen state undoes the step, and then only these exist
         ctx["built_before"] = ctx.get("built")
         names_before, groups_before = ctx.get("names"), ctx.get("groups")
@@ -883,6 +938,9 @@ def translate(doc, with_constraints=False, cli=None):
             if err:
                 if kind in ("FilletFeature", "ChamferFeature"):
                     failed_cmds = cmds[mark:]  # what a left-out cosmetic feature would add later
+                    kept, refused = _edge_sets_apart(cli, cmds, mark)
+                    if kept and refused:
+                        partial_kept, all_sets, failed_cmds = kept, failed_cmds, refused
                 del cmds[mark:]
                 rec.update(status="build-failed", reason=err)
                 if kind == "Sketch":
@@ -1085,6 +1143,9 @@ def translate(doc, with_constraints=False, cli=None):
                 checked_now = True
             elif failed_cmds and _omit_cosmetic(step, failed_cmds, ctx, rec):
                 checked_now = True
+                if partial_kept and not _keep_partial(partial_kept, cmds, ctx, cli, rec, step):
+                    # the sets that built cannot stay: the whole feature is left out as before
+                    rec["omitted"]["commands"] = all_sets
                 # where in SolidCraft's timeline it belongs, for adding it later in its place
                 _b, terr = lockstep(cli, cmds)
                 if not terr:
@@ -1462,7 +1523,10 @@ def _attach_faces(cmds, cli, runner):
                 except Exception:
                     continue
                 # the sketch must now lie in Fusion's frame: same x axis, same origin
-                if dot(p3["x_dir"], xf) > 0.999999 and sum((p3["origin"][k] - of[k]) ** 2 for k in range(3)) < 1e-10:
+                if (
+                    dot(p3["x_dir"], xf) > 0.999999
+                    and sum((p3["origin"][k] - of[k]) ** 2 for k in range(3)) < 1e-10
+                ):
                     edit = cand_edit
                     break
             if edit is None:

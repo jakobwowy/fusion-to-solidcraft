@@ -276,6 +276,13 @@ def emit_hole(step, out, ctx):
         # depth from the sketch point; SolidCraft by default from the face the hole first meets,
         # 3.9 mm further in where the point lies outside the body, so the counterbore went deeper
         params["measure_from"] = "position"
+        if not depth and not ends and etype in ("ThroughAllExtentDefinition", "AllExtentDefinition"):
+            # 21 Dec (DewaltTauchsägeSchieneSystem Endstück Hole1): Fusion drills Through All
+            # from the sketch point on, along the direction only. A point inside the body made
+            # SolidCraft start at the entry face behind it, 5 mm more hole. The pipeline drops
+            # from_position again where the point lies on a face (SolidCraft refuses it there).
+            params.pop("measure_from")
+            params["from_position"] = True
     if ends:
         # Start where the hole enters the material and drill to where Fusion's stopped (points
         # where Fusion drilled nothing are not in `ends`).

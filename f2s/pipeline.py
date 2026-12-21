@@ -942,6 +942,16 @@ def translate(doc, with_constraints=False, cli=None):
                         cmds[mark:] = alt
                         built, err = b2, None
                         rec["counterbore_as_cut"] = True
+            if err and kind == "HoleFeature" and "Omit from_position" in str(err):
+                alt = []
+                for c in cmds[mark:]:
+                    pr = dict(c.get("params") or {})
+                    if pr.pop("from_position", None):
+                        pr["measure_from"] = "position"
+                    alt.append(dict(c, params=pr))
+                b2, e2 = lockstep(cli, cmds[:mark] + alt)
+                cmds[mark:] = alt
+                built, err = b2, e2
             variants = ctx.pop("draft_variants", None)
             if kind == "DraftFeature" and variants:
                 built, err = _pick_draft(cli, cmds, mark, built, err, variants, step, ctx, rec)

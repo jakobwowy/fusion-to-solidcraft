@@ -7,6 +7,8 @@ from f2s.model.values import _unwrap, _x, inp, prop
 from f2s.translate.context import _body_names, sc_bodies, sc_body
 from f2s.verify.match import _sig, match_bodies
 
+IDENTITY = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
 
 def emit_move(step, out, ctx):
     x = _x(step)
@@ -82,7 +84,25 @@ def emit_combine(step, out, ctx):
     if step.get("keep_tools"):
         params["keep_tools"] = True
     if prop(step, "isNewComponent"):
-        raise Skip("combine into a new component")
+        # 21 Dec (DrillStandModules, four times): Fusion leaves the target as it was and puts the
+        # result in a new component. SolidCraft's new_component moves the changed target there,
+        # so the target is copied first and the copy is combined.
+        comp = step.get("parent_component")
+        if not comp:
+            raise Skip("combine into a new component without a new component's name")
+        copy = "{} ({})".format(params["target"], step.get("name") or "copy")
+        out.append(
+            {
+                "command": "solid.move",
+                "params": {"bodies": [params["target"]], "copy": True, "matrix": IDENTITY, "body_name": copy},
+            }
+        )
+        params["target"] = copy
+        if comp not in (ctx.get("components") or set()):
+            params.update(new_component=True, component_name=comp)
+            ctx.setdefault("components", set()).add(comp)
+        # else Fusion placed the empty component just before (DrillStandModules step 18): the
+        # copy stays in the root and moves there with the other bodies at the end
     out.append({"command": "solid.combine", "params": params})
     return {"target": target[0], "tools": tools, "operation": op}
 

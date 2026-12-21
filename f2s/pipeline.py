@@ -754,6 +754,16 @@ def translate(doc, with_constraints=False, cli=None):
     model = {m["name"]: m for m in doc.get("model_parameters", []) if m.get("name")}
     user_names = {p["name"] for p in doc.get("parameters", [])}
     substituted = {}
+    # 21 Dec (SeitRegalFürIkeaKisten `brettTiefe`, DewaltTauchsägeSchieneSystem `parallelStangenDM`):
+    # a model parameter renamed by hand is a dimension other features refer to by that name. Not
+    # defined here, every such feature failed with "unknown parameter". It becomes a parameter of
+    # its own, so those features follow it in SolidCraft as they do in Fusion.
+    named_model = [
+        dict(m, comment=m.get("comment") or "model parameter in Fusion")
+        for n, m in model.items()
+        if not re.fullmatch(r"d\d+(_\d+)*", n) and n not in user_names and m.get("expression")
+    ]
+    user_names |= {m["name"] for m in named_model}
 
     def resolve(expression):
         if not expression:
@@ -780,7 +790,7 @@ def translate(doc, with_constraints=False, cli=None):
 
         return re.sub(r"\b[A-Za-z_]\w*\b", sub, expression), used
 
-    for p in order_parameters(doc.get("parameters", [])):
+    for p in order_parameters(list(doc.get("parameters", [])) + named_model):
         expression, used = resolve(p["expression"])
         prm = {"name": p["name"], "expression": expression}
         if p.get("unit"):

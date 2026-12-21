@@ -78,6 +78,14 @@ def emit_sweep(step, out, ctx):
     tw = expr(prop(step, "twistAngle"))
     if not _zero_angle(tw):
         params["twist"] = tw
+    if params["operation"] in ("join", "cut", "intersect"):
+        # 21 Dec (ToolsStorage Sweeping1): a cut along the plate's rim also cut the two nozzle
+        # bodies over its corner; Fusion cuts only the bodies chosen in the feature
+        from f2s.translate.extrude import _targets
+
+        tg = _targets(step, ctx, twins="one")
+        if tg:
+            params["targets"] = tg
     out.append({"command": "solid.sweep", "params": params})
     return {"path": "sketch" if "path_sketch" in keys else "edges"}
 

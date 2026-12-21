@@ -259,6 +259,11 @@ def _start_from_caps(step, frame):
         }
     )
     starts = {a for a in offs for b in offs if abs((b - a) - dist) < 1e-5}
+    if not starts and len(offs) == 1 and str(step.get("operation")) in ("0", "1"):
+        # 21 Dec (SchraubstockMod Extrusion3): a join from the top face of the body merges its
+        # start cap into the body, so only the end cap is left (z = 19 for 14 mm: start z = 5);
+        # a cut likewise keeps only its floor
+        starts = {round(offs[0] - dist, 6)}
     if len(starts) != 1:
         return None
     d = starts.pop()

@@ -29,6 +29,15 @@ class StartFromCaps(unittest.TestCase):
         step = {"distance": {"value_mm": 2.0}, "x": {"faces": [plane(0), plane(2), plane(4)]}}
         self.assertIsNone(_start_from_caps(step, XY))
 
+    def test_join_keeps_only_the_end_cap(self):
+        # SchraubstockMod Extrusion3: joined from the top of a 5 mm body, 14 mm up to z = 19
+        step = {"operation": "0", "distance": {"value_mm": 14.0}, "x": {"faces": [plane(19)]}}
+        self.assertEqual(_start_from_caps(step, XY), "5.0 mm")
+
+    def test_new_body_with_one_cap_says_nothing(self):
+        step = {"operation": "3", "distance": {"value_mm": 14.0}, "x": {"faces": [plane(19)]}}
+        self.assertIsNone(_start_from_caps(step, XY))
+
 
 if __name__ == "__main__":
     unittest.main()

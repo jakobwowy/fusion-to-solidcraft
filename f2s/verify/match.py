@@ -32,6 +32,9 @@ class strict:
         _strict.on = False
 
 
+
+OMIT_DRIFT = 0.03  # how far a body with a left-out cosmetic feature may drift in volume
+
 def _sv(sb):
     """A rebuilt body's volume, less the measuring difference noted when it came from Fusion
     and (outside `strict`) less what a left-out cosmetic feature would have changed."""
@@ -165,6 +168,38 @@ def match_bodies(fusion, built, fresh=(), prev=None):
             names.matched += 1
             names.pairs[fi] = [best]
             used.add(best)
+    # 21 Dec (KehrAbsaugung Schale2): a cosmetic chamfer left out before a shell changes the
+    # body by another amount after the shell (-0.6 % before, +1.7 % after), so the offset noted
+    # for it no longer fits and the housing never paired again: a join without targets then
+    # merged a strip into it. A body with a left-out feature, of Fusion's extent, within
+    # OMIT_DRIFT of its volume and the only such candidate, is paired, and its offset follows.
+    if not getattr(_strict, "on", False):
+        offs = omit_offset.setdefault(threading.get_ident(), {})
+        for fi, fb in enumerate(fusion):
+            if names.pairs[fi] is not None:
+                continue
+            bb, vol = fb.get("bbox_mm"), fb.get("volume_mm3")
+            if not bb or not vol:
+                continue
+            size = max(max(bb[1][k] - bb[0][k] for k in range(3)), 1e-6)
+            cands = []
+            for sb in built:
+                if sb.get("name") in used or sb.get("name") not in offs:
+                    continue
+                smin, smax = _sbox(sb)
+                sv = _sv(sb)
+                if not smin or sv is None:
+                    continue
+                d = max(max(abs(smin[k] - bb[0][k]), abs(smax[k] - bb[1][k])) for k in range(3))
+                if d - _stol(sb) <= 1e-3 * size + 1e-3 and abs(sv - vol) <= OMIT_DRIFT * abs(vol):
+                    cands.append((sb.get("name"), sv))
+            if len(cands) == 1:
+                nm, sv = cands[0]
+                offs[nm] = offs.get(nm, 0.0) + (sv - vol)
+                names[fb.get("name")] = nm
+                names.matched += 1
+                names.pairs[fi] = [nm]
+                used.add(nm)
     # Crosslink 2026-11-15: one Fusion body can be several separate lumps (an imported QR code
     # is 68 modules in one body). A STEP import brings each lump in as a body of its own, so a
     # Fusion body left without a partner may be a group of rebuilt bodies: those inside its

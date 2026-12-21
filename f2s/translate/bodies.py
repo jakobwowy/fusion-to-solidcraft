@@ -318,9 +318,15 @@ def emit_split(step, out, ctx):
         tool = {"body": sc_body(t["face"]["body"], ctx), "point": t["face"]["point"]}
     if not plane and not tool and isinstance(t, dict) and t.get("_") == "body" and (t.get("body") or {}).get("name"):
         # 21 Dec (KehrAbsaugung Teilen1): a strip split by the shelled housing it runs through
+        # SolidCraft splits by a surface body only; the same pieces: what lies outside the tool
+        # (a cut keeping the tool) and what lies inside it (an intersection of a copy)
         tb = sc_body(t["body"]["name"], ctx)
         for n in names:
-            out.append({"command": "solid.split_body", "params": {"body": sc_body(n, ctx), "tool_bodies": [tb]}})
+            b = sc_body(n, ctx)
+            copy = "{} ({} {})".format(b, step.get("name") or "split", step.get("index"))
+            out.append({"command": "solid.move", "params": {"bodies": [b], "copy": True, "matrix": IDENTITY, "body_name": copy}})
+            out.append({"command": "solid.combine", "params": {"target": b, "tools": [tb], "operation": "cut", "keep_tools": True}})
+            out.append({"command": "solid.combine", "params": {"target": copy, "tools": [tb], "operation": "intersect", "keep_tools": True}})
         return {"bodies": names, "tool": "body"}
     if not plane and not tool:
         raise Skip("split tool is not a plane or a face of a body")

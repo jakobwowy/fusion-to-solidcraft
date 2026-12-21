@@ -16,7 +16,9 @@ class SplitByBody(unittest.TestCase):
         with mock.patch.object(bodies, "sc_body", side_effect=lambda n, ctx: {"Körper7": "Body2", "Körper4": "Body1"}[n]):
             res = bodies.emit_split(step, out, {})
         self.assertEqual(res["tool"], "body")
-        self.assertEqual(out, [{"command": "solid.split_body", "params": {"body": "Body2", "tool_bodies": ["Body1"]}}])
+        self.assertEqual([c["command"] for c in out], ["solid.move", "solid.combine", "solid.combine"])
+        self.assertEqual(out[1]["params"], {"target": "Body2", "tools": ["Body1"], "operation": "cut", "keep_tools": True})
+        self.assertEqual(out[2]["params"]["operation"], "intersect")
 
 
 if __name__ == "__main__":

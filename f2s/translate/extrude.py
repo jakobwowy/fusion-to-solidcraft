@@ -57,6 +57,7 @@ def _past(off):
 
 
 def _emit_extrude_one(step, out, ctx):
+    per_body = None  # [(body, face points)] when the face profile spans several bodies
     d = expr(step.get("distance"))
     to = step.get("to_point")
     through = step.get("extent_definition") == "ThroughAllExtentDefinition" and not d and not to
@@ -102,6 +103,15 @@ def _emit_extrude_one(step, out, ctx):
             got = (ctx.get("names") or {}).get(owners.pop())
             if got:
                 params["face_body"] = got
+        elif len(owners) > 1 and all(f.get("body") for f in faces):
+            # 21 Dec (RegalFürPlattenUndKompressor Extrusion3): end faces of three shelves that
+            # lie on the side wall; without a body each pick is ambiguous. One extrude per body.
+            names = ctx.get("names") or {}
+            groups = {}
+            for f in faces:
+                groups.setdefault(f["body"], []).append(f["point"])
+            if all(names.get(b) for b in groups):
+                per_body = [(names.get(b), pts) for b, pts in groups.items()]
     elif not step.get("profiles"):
         # Without a recorded profile the extrude would take whatever sketch came last: in run 6
         # none of the 171 such extrudes came out right. It is a face of the body that Fusion
@@ -145,6 +155,10 @@ def _emit_extrude_one(step, out, ctx):
     d2 = expr(step.get("distance_two"))
     if d2 and "to2" not in params:
         params["distance2"] = d2
+    if per_body:
+        for body, pts in per_body:
+            out.append({"command": "solid.extrude", "params": dict(params, faces=pts, face_body=body)})
+        return {"extrude_per_body": len(per_body)}
     out.append({"command": "solid.extrude", "params": params})
     return {}
 
@@ -204,6 +218,10 @@ def _start_offset(step, ctx, from_sketch):
     _x(step)  # no feature data at all: say so rather than "not a recorded plane"
     ent = prop(step, "startExtent", "entity") or {}
     surf = (ent.get("face") or {}).get("surface") or {}
+    if not surf and ent.get("_") == "construction_plane" and ent.get("origin") and ent.get("normal"):
+        # 21 Dec (KehrAbsaugung Extrusion4, ToolsStorage Extrusion2): the start is a construction
+        # plane; the extractor records its origin and normal like a planar face's
+        surf = {"type": "Plane", "origin": ent["origin"], "normal": ent["normal"]}
     if frame and not surf and not ent:
         got = _start_from_caps(step, frame)
         if got is not None:

@@ -442,6 +442,55 @@ def case_holes_at_sketch_points():
     return doc, W * H * T - 2 * math.pi * (D / 2) ** 2 * T, 3
 
 
+def case_holes_points_from_faces():
+    """Two sketch points, but the extract lists none (DachFensterStuff): the second hole comes from the
+    hole's recorded cylinder faces, not left out."""
+    doc, vol, n = case_holes_at_sketch_points()
+    doc.update(name="HolesPointsFromFaces", id="HolesPointsFromFaces", path="Golden/HolesPointsFromFaces")
+    T, D = 10.0, 4.0
+    hole = doc["timeline"][2]
+    hole["x"]["props"]["holePositionDefinition"] = {"_": "object", "type": "SketchPointsHolePositionDefinition"}
+    hole["x"]["faces"] = [
+        {"surface": {"type": "Cylinder", "origin": [cx, 10.0, T / 2], "axis": [0.0, 0.0, -1.0], "radius_mm": D / 2},
+         "body": "Body1", "bbox_mm": [[cx - D / 2, 10.0 - D / 2, 0.0], [cx + D / 2, 10.0 + D / 2, T]]}
+        for cx in (15.0, 45.0)
+    ]
+    hole["x"]["face_count"] = 2
+    return doc, vol, n
+
+
+def case_counterbore_before_material():
+    """Counterbore measured from a sketch point 2 mm above the plate, 2 mm deep (KabelClip Bohrung1):
+    in Fusion it ends at the top face and leaves only the plain hole. SolidCraft refuses such a
+    counterbore; the step must still build, not drop the hole."""
+    W, H, T, D = 30.0, 20.0, 10.0, 4.0
+    hole = _hole_step(2, [[15.0, 10.0, T + 2.0]], D, {"_": "object", "type": "ThroughAllExtentDefinition"})
+    pr = hole["x"]["props"]
+    pr["holePositionDefinition"] = {"_": "object", "type": "SketchPointHolePositionDefinition",
+                                    "sketchPoint": {"_": "sketch_point", "at": [15.0, 10.0], "world": [15.0, 10.0, T + 2.0], "sketch": "Sketch1"}}
+    pr["holeType"] = 1
+    pr["counterboreDiameter"] = {"_": "parameter", "expression": "8 mm", "value": 0.8, "unit": "mm"}
+    pr["counterboreDepth"] = {"_": "parameter", "expression": "2 mm", "value": 0.2, "unit": "mm"}
+    doc = design(
+        "CounterboreBeforeMaterial",
+        [],
+        [
+            {"index": 0, "name": "Sketch1", "entity": "Sketch", "suppressed": False, "sketch": sketch_rect(W, H)},
+            {
+                "index": 1,
+                "name": "Extrude1",
+                "entity": "ExtrudeFeature",
+                "suppressed": False,
+                "distance": {"expression": "10 mm", "value_mm": T},
+                "operation": "3",
+                "profiles": [{"sketch": "Sketch1", "point": [W / 2, H / 2], "area_mm2": W * H}],
+            },
+            hole,
+        ],
+    )
+    return doc, W * H * T - math.pi * (D / 2) ** 2 * T, 3
+
+
 def case_hole_to_face():
     """A hole drilled "to" a face, with material beyond it: drilled through, it comes out wrong.
 
@@ -1026,6 +1075,8 @@ CASES = [
     case_start_at_face,
     case_zup_xz_sketch,
     case_holes_at_sketch_points,
+    case_holes_points_from_faces,
+    case_counterbore_before_material,
     case_hole_to_face,
     case_marker_after_suppressed,
     case_two_distance_chamfer,

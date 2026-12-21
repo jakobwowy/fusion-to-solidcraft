@@ -7,7 +7,7 @@ from f2s.geometry.vec import norm
 from f2s.model.values import _mm, _unwrap, _x
 
 
-def _hole_positions(p):
+def _hole_positions(p, x=None):
     """Every point the hole is drilled at, in world millimetres.
 
     One Fusion hole feature can sit on several sketch points; `position` is only the first of
@@ -21,7 +21,42 @@ def _hole_positions(p):
     if items and all(isinstance(q, list) and len(q) == 3 for q in pts):
         return pts
     pos = _unwrap(p.get("position"))
+    if pos and not items and isinstance(pd, dict) and pd.get("type") == "SketchPointsHolePositionDefinition":
+        # 21 Dec (DachFensterStuff Bohrung1): some extracts list no sketch points, only the first
+        # position; the second hole was left out without a word. The hole's own faces are recorded.
+        found = _points_from_faces(p, x, pos)
+        if found:
+            return found
     return [pos] if pos else []
+
+
+def _points_from_faces(p, x, pos):
+    """The hole's points from its cylinder faces of the hole diameter, axis along the hole's
+    direction, cut with the plane through `position` across that direction. None if unclear."""
+    d = _mm(_unwrap(p.get("holeDiameter")))
+    direction = _unwrap(p.get("direction"))
+    if not x or not d or not direction or not norm(direction):
+        return None
+    ln = norm(direction)
+    u = [c / ln for c in direction]
+    pts = []
+    for f in x.get("faces") or []:
+        sf = f.get("surface") or {}
+        if sf.get("type") != "Cylinder" or abs(sf.get("radius_mm", -1) - d / 2.0) > 1e-6:
+            continue
+        o, a = sf.get("origin"), sf.get("axis")
+        if not (isinstance(o, list) and isinstance(a, list) and norm(a)):
+            continue
+        if abs(abs(sum(a[i] * u[i] for i in range(3))) / norm(a) - 1) > 1e-9:
+            continue
+        t = sum((pos[i] - o[i]) * u[i] for i in range(3))
+        q = [round(o[i] + t * u[i], 9) for i in range(3)]
+        if not any(sum((q[i] - r[i]) ** 2 for i in range(3)) < 1e-12 for r in pts):
+            pts.append(q)
+    if not pts or not any(sum((q[i] - pos[i]) ** 2 for i in range(3)) < 1e-8 for q in pts):
+        return None  # the recorded position must be one of them, else the faces mean something else
+    first = next(q for q in pts if sum((q[i] - pos[i]) ** 2 for i in range(3)) < 1e-8)
+    return [first] + [q for q in pts if q is not first]
 
 
 def _hole_ends(x, positions, diameter, direction):
@@ -176,7 +211,7 @@ def _from_sketch_frame(step, p, positions, ctx):
 def emit_hole(step, out, ctx):
     x = _x(step)
     p = x.get("props") or {}
-    positions, d = _hole_positions(p), _unwrap(p.get("holeDiameter"))
+    positions, d = _hole_positions(p, x), _unwrap(p.get("holeDiameter"))
     moved = _from_sketch_frame(step, p, positions, ctx) if positions else None
     if moved:
         positions = moved[0]
@@ -253,3 +288,29 @@ def emit_hole(step, out, ctx):
     if moved:
         res["positions_from"] = "sketch in the rebuild"
     return res
+
+
+def counterbore_as_cut(cmds):
+    """The counterbore holes of `cmds` as a cylinder cut plus a plain hole, or None if none.
+
+    21 Dec (SSC-StaubsaugerKabelClip Bohrung1): Fusion measures the counterbore depth from the
+    sketch point even where the material only starts behind it, so the counterbore cuts only
+    the curved flanks beside the axis. SolidCraft refuses such a counterbore ("ends at or above
+    the face it enters"). The same shape: a cylinder of the counterbore from the point along
+    the hole's direction, then the hole without counterbore, its depth still from the point.
+    """
+    out, changed = [], False
+    for c in cmds:
+        p = c.get("params") or {}
+        if c.get("command") != "solid.hole" or p.get("type") != "counterbore" or p.get("measure_from") != "position" or not p.get("direction") or "to" in p:
+            out.append(c)
+            continue
+        cyl = {"diameter": p["cb_diameter"], "height": p["cb_depth"], "base": p["position"], "axis": p["direction"], "operation": "cut"}
+        if p.get("targets"):
+            cyl["targets"] = p["targets"]
+        out.append({"command": "solid.cylinder", "params": cyl})
+        hole = {k: v for k, v in p.items() if k not in ("cb_diameter", "cb_depth")}
+        hole["type"] = "drilled" if hole.get("tip_angle") else "simple"
+        out.append({"command": "solid.hole", "params": hole})
+        changed = True
+    return out if changed else None

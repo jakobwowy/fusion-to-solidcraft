@@ -867,6 +867,16 @@ def translate(doc, with_constraints=False, cli=None):
                     return nm.matched + (1000 if ok else 0)
 
                 built, err = _retry_edges(cli, cmds, mark, built, err, rec, score=_score)
+            if err and kind == "HoleFeature" and "counterbore depth" in str(err):
+                from f2s.translate.holes import counterbore_as_cut
+
+                alt = counterbore_as_cut(cmds[mark:])
+                if alt:
+                    b2, e2 = lockstep(cli, cmds[:mark] + alt)
+                    if not e2:
+                        cmds[mark:] = alt
+                        built, err = b2, None
+                        rec["counterbore_as_cut"] = True
             variants = ctx.pop("draft_variants", None)
             if kind == "DraftFeature" and variants:
                 built, err = _pick_draft(cli, cmds, mark, built, err, variants, step, ctx, rec)

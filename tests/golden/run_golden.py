@@ -834,6 +834,49 @@ def case_empty_base_feature():
     return doc, S * S * 5.0, 3
 
 
+def case_occurrence_deleted():
+    """A placement whose entry comes again with all its bodies gone was deleted in Fusion
+    (StromanschlussFürAbsaugung, ConnectionZ-AxisRouter:1 at step 10): its body must go too.
+
+    Component A builds a 10 x 10 x 5 block, then its placement is deleted; component B builds
+    a 20 x 10 x 5 block beside it. Only B's block is left.
+    """
+    S = 10.0
+
+    def body(name, comp, x0, w):
+        return {"name": name, "component": comp, "solid": True, "visible": True,
+                "bbox_mm": [[x0, 0.0, 0.0], [x0 + w, S, 5.0]], "volume_mm3": w * S * 5.0,
+                "center_of_mass": [x0 + w / 2, S / 2, 2.5]}
+
+    a, b = body("Körper1", "A", 0.0, S), body("Körper1", "B", 30.0, 2 * S)
+
+    def occ(i, comp, after):
+        return {"index": i, "name": comp + ":1", "entity": "Occurrence", "component": comp,
+                "referenced": False, "visible": True, "suppressed": False, "bodies_after": after}
+
+    def extrude(i, sk, w, x0, after):
+        return {"index": i, "name": "Extrude" + str(i), "entity": "ExtrudeFeature", "suppressed": False,
+                "distance": {"expression": "5 mm", "value_mm": 5.0}, "operation": "3",
+                "profiles": [{"sketch": sk, "point": [x0 + w / 2, S / 2], "area_mm2": w * S}],
+                "bodies_after": after}
+
+    doc = design(
+        "OccurrenceDeleted",
+        [],
+        [
+            occ(0, "A", []),
+            {"index": 1, "name": "Sketch1", "entity": "Sketch", "suppressed": False, "sketch": sketch_rect(S, S), "bodies_after": []},
+            extrude(2, "Sketch1", S, 0.0, [a]),
+            occ(3, "A", []),
+            occ(4, "B", []),
+            {"index": 5, "name": "Sketch2", "entity": "Sketch", "suppressed": False,
+             "sketch": sketch_rect(2 * S, S, name="Sketch2", x0=30.0), "bodies_after": []},
+            extrude(6, "Sketch2", 2 * S, 30.0, [b]),
+        ],
+    )
+    return doc, 2 * S * S * 5.0, 7
+
+
 def case_empty_sketch():
     """A sketch that holds only its origin point is empty in Fusion too and is rebuilt as an
     empty sketch (VisionPlates Skizze1), not left out as unreadable.
@@ -1084,6 +1127,7 @@ CASES = [
     case_unitless_parameter,
     case_half_revolve,
     case_empty_base_feature,
+    case_occurrence_deleted,
     case_empty_sketch,
     case_through_all_cut,
     case_loft_frustum,

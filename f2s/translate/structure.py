@@ -131,6 +131,40 @@ def _hidden_now(step, comp, solid, before, out, ctx):
     return {"component": comp, "hidden": names}
 
 
+def _removed_now(step, comp, solid, before, out, ctx):
+    """A placement deleted in Fusion: its entry comes again and all its bodies are gone.
+
+    21 Dec (StromanschlussFürAbsaugung, ConnectionZ-AxisRouter:1 at step 10): the placement
+    built its body in steps 1-9, then shows up a second time with the light bulb on, and
+    Fusion's bodies after it lack every body of the component (the component is not in the
+    final design either). It was read as a placement with -1 bodies and the body stayed. The
+    rebuilt bodies are removed. Returns the step detail, or None when it is not this."""
+    if step.get("visible") is False or comp not in (ctx.get("components") or set()):
+        return None
+    key = lambda b: (b.get("name"), b.get("component"))  # noqa: E731
+    now = {key(b) for b in solid}
+    hid = {key(h) for h in ctx.get("hidden_in_fusion") or []}
+    listed = [b for b in before if key(b) not in hid]
+    gone = [b for b in listed if key(b) not in now]
+    if not gone or any(b.get("component") != comp for b in gone) or len(listed) - len(gone) != len(solid):
+        return None
+    if any(b.get("component") == comp for b in solid):
+        return None  # only part of the component's bodies vanished: not a deleted placement
+    # Only bodies paired by shape: MFT-CNC-Old deletes four placements while just a few dozen of
+    # its 200-300 bodies pair, and the fallback by name removed a body of another component.
+    pairs = getattr(ctx.get("names"), "pairs", None)
+    if pairs is None or len(pairs) != len(before):
+        return None
+    names = []
+    for b in gone:
+        got = pairs[before.index(b)]
+        if not got:
+            return None
+        names += [n for n in got if n not in names]
+    out.append({"command": "solid.remove", "params": {"bodies": names}})
+    return {"component": comp, "removed": names}
+
+
 def emit_occurrence(step, out, ctx):
     """Crosslink 2026-11-15 (evening): a component placed in the design.
 
@@ -172,6 +206,9 @@ def emit_occurrence(step, out, ctx):
         hidden = _hidden_now(step, comp, solid, before, out, ctx)
         if hidden is not None:
             return hidden
+        removed = _removed_now(step, comp, solid, before, out, ctx)
+        if removed is not None:
+            return removed
         if len(solid) != len(listed):
             raise Skip(
                 "component arrives with {} bodies and no recipe for them{}".format(

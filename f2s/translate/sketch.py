@@ -697,7 +697,7 @@ def match_profiles(profs, ctx):
     feature can name it by index (SolidCraft then stores it by its curves). Returns None unless
     every profile finds its own region: the engine does not take indices and points mixed.
     """
-    used, out = set(), []
+    used, out, left = set(), [], []
     for prof in profs:
         found = target_profiles(prof.get("sketch"), ctx)
         area, c = prof.get("area_mm2"), profile_point(prof, ctx)
@@ -716,9 +716,58 @@ def match_profiles(profs, ctx):
             if d <= 0.02 * math.sqrt(max(area, fa)) + 1e-3 and (best_d is None or d < best_d):
                 best, best_d = f.get("index"), d
         if best is None:
-            return None
+            left.append((prof, area, c, found))
+            continue
         used.add((prof.get("sketch"), best))
         out.append(best)
+    if left:
+        merged = _merged_regions(left, used)
+        if merged is None:
+            return None
+        out.extend(merged)
+    return out
+
+
+def _merged_regions(left, used):
+    """SolidCraft regions that are each the union of two or three of the Fusion profiles left
+    over, all of them chosen in the feature, or None unless every left-over profile is covered.
+
+    21 Dec (BandschleifKantenSchleifHalterElu Extrusion1): Fusion splits a region where a spline
+    crosses a line (702.0 and 27.4 mm2); SolidCraft finds no crossing there and keeps one region
+    of 729.4 mm2. Extruding both Fusion profiles is extruding that one region.
+    """
+    from itertools import combinations
+
+    if len(left) > 12:
+        return None
+    rest, out = list(range(len(left))), []
+    while rest:
+        hit = None
+        for k in (2, 3):
+            for combo in combinations(rest, k):
+                sk = {left[i][0].get("sketch") for i in combo}
+                if len(sk) != 1:
+                    continue
+                a = sum(left[i][1] for i in combo)
+                cx = sum(left[i][1] * left[i][2][0] for i in combo) / a
+                cy = sum(left[i][1] * left[i][2][1] for i in combo) / a
+                for f in left[combo[0]][3]:
+                    fa, fc = f.get("area_mm2"), f.get("centroid_sketch")
+                    key = (next(iter(sk)), f.get("index"))
+                    if fa is None or not fc or key in used:
+                        continue
+                    if abs(fa - a) <= 0.01 * max(a, fa) + 1e-4 and math.hypot(fc[0] - cx, fc[1] - cy) <= 0.02 * math.sqrt(max(a, fa)) + 1e-3:
+                        hit = (combo, key)
+                        break
+                if hit:
+                    break
+            if hit:
+                break
+        if not hit:
+            return None
+        used.add(hit[1])
+        out.append(hit[1][1])
+        rest = [i for i in rest if i not in hit[0]]
     return out
 
 

@@ -90,7 +90,8 @@ def emit_combine(step, out, ctx):
         comp = step.get("parent_component")
         if not comp:
             raise Skip("combine into a new component without a new component's name")
-        copy = "{} ({})".format(params["target"], step.get("name") or "copy")
+        # the step index keeps the name unique: DrillStandModules has four "Kombinieren1" on Body1
+        copy = "{} ({} {})".format(params["target"], step.get("name") or "copy", step.get("index"))
         out.append(
             {
                 "command": "solid.move",

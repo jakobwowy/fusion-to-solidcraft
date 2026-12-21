@@ -550,6 +550,85 @@ def _pick_draft(cli, cmds, mark, built, err, variants, step, ctx, rec):
     return best[2], None
 
 
+def _chamfer_sides_swapped(cmds):
+    """The chamfer commands with their two distances swapped, or None if none has two."""
+    out = [
+        dict(c, params=dict(c["params"], distance=c["params"]["distance2"], distance2=c["params"]["distance"]))
+        if c["command"] == "solid.chamfer"
+        and c["params"].get("distance2") is not None
+        and c["params"].get("distance2") != c["params"].get("distance")
+        else c
+        for c in cmds
+    ]
+    return out if out != cmds else None
+
+
+def _chamfer_per_edge(cmds):
+    """Each two-distance chamfer split into one command per edge, or None if there is none to
+    split (an edge given as {body, index} is kept whole)."""
+    out, split = [], False
+    for c in cmds:
+        p = c.get("params") or {}
+        es = p.get("edges") or []
+        if (
+            c.get("command") == "solid.chamfer"
+            and p.get("distance2") is not None
+            and p.get("distance2") != p.get("distance")
+            and len(es) > 1
+            and all(isinstance(e, list) for e in es)
+        ):
+            out.extend(dict(c, params=dict(p, edges=[e])) for e in es)
+            split = True
+        else:
+            out.append(c)
+    return out if split else None
+
+
+def _pick_chamfer_sides(cli, cmds, mark, fusion, off, max_edges=8):
+    """Choose per edge which face takes a two-distance chamfer's first distance, edge by edge,
+    keeping a swap where it brings the centres of mass nearer Fusion's.
+    -> (commands, bodies, off) or None if no choice came nearer."""
+    mine = _chamfer_per_edge(cmds[mark:])
+    if not mine:
+        return None
+    at = [i for i, c in enumerate(mine) if c["command"] == "solid.chamfer" and c["params"].get("distance2") is not None]
+    if len(at) > max_edges:
+        return None
+    best, best_b, best_off = mine, None, None
+    b0, e0 = lockstep(cli, cmds[:mark] + mine)
+    if e0:
+        return None
+    best_b, best_off = b0, _com_off(fusion, b0)
+    if best_off is None:
+        return None
+    for i in at:
+        trial = list(best)
+        trial[i] = _chamfer_sides_swapped([best[i]])[0]
+        b2, e2 = lockstep(cli, cmds[:mark] + trial)
+        o2 = None if e2 else _com_off(fusion, b2)
+        if o2 is not None and o2 < best_off - 1e-4:
+            best, best_b, best_off = trial, b2, o2
+    if best_off < off - 1e-3:
+        return best, best_b, best_off
+    return None
+
+
+def _com_off(fusion, built):
+    """How far the built bodies' centres of mass lie from Fusion's, summed over Fusion's bodies,
+    each paired with the built body nearest in volume; None if a centre is missing."""
+    total = 0.0
+    for fb in fusion or []:
+        fc, fv = fb.get("center_of_mass"), fb.get("volume_mm3")
+        if not fc or fv is None or fb.get("solid") is False:
+            continue
+        cands = [b for b in built or [] if b.get("center_of_mass") and b.get("volume_mm3") is not None]
+        if not cands:
+            return None
+        b = min(cands, key=lambda b: abs(b["volume_mm3"] - fv))
+        total += sum((b["center_of_mass"][i] - fc[i]) ** 2 for i in range(3)) ** 0.5
+    return total
+
+
 def _retry_edges(cli, cmds, mark, built, err, rec, score=None):
     """Retry a fillet or chamfer the engine refused. -> (bodies, error)
 
@@ -569,17 +648,8 @@ def _retry_edges(cli, cmds, mark, built, err, rec, score=None):
     # 19 Dec (CNC MinenHalter Fase1, 0.7 x 6 mm): which face takes the first of two chamfer
     # distances is not recorded and SolidCraft's choice can be the other face; 6 mm on the
     # 1.3 mm wide step does not fit. The sides swapped build exactly Fusion's volume.
-    swapped = [
-        dict(
-            c, params=dict(c["params"], distance=c["params"]["distance2"], distance2=c["params"]["distance"])
-        )
-        if c["command"] == "solid.chamfer"
-        and c["params"].get("distance2") is not None
-        and c["params"].get("distance2") != c["params"].get("distance")
-        else c
-        for c in mine
-    ]
-    if swapped != mine:
+    swapped = _chamfer_sides_swapped(mine)
+    if swapped:
         b2, e2 = lockstep(cli, cmds[:mark] + swapped)
         if not e2:
             cmds[mark:] = swapped
@@ -942,6 +1012,25 @@ def translate(doc, with_constraints=False, cli=None):
                         cmds[mark:] = alt
                         built, err = b2, None
                         rec["counterbore_as_cut"] = True
+            if not err and kind == "ChamferFeature" and isinstance(step.get("bodies_after"), list):
+                # 21 Dec (WerkzeugKisteZubehör Winkelhalter Fase1, 2 x 5 mm): which face takes the
+                # first distance is not recorded; the sides swapped have the same volume, so the
+                # lockstep passed and the next fillet missed its edges. The centre of mass tells.
+                alt = _chamfer_sides_swapped(cmds[mark:])
+                off = _com_off(step["bodies_after"], built) if alt else None
+                if off is not None and off > 1e-3:
+                    b2, e2 = lockstep(cli, cmds[:mark] + alt)
+                    off2 = None if e2 else _com_off(step["bodies_after"], b2)
+                    if off2 is not None and off2 < off - 1e-3:
+                        cmds[mark:] = alt
+                        built, off = b2, off2
+                        rec["chamfer_sides_swapped"] = True
+                    if off > 1e-3:
+                        # the edges may want different faces first (a slot's floor and ceiling)
+                        picked = _pick_chamfer_sides(cli, cmds, mark, step["bodies_after"], off)
+                        if picked:
+                            cmds[mark:], built, _ = picked
+                            rec["chamfer_sides_per_edge"] = True
             if err and kind == "HoleFeature" and "Omit from_position" in str(err):
                 alt = []
                 for c in cmds[mark:]:

@@ -8,7 +8,7 @@ same answer, so an answer is kept under a hash of exactly that and handed back t
 A change to the translator then costs engine time only for the designs and steps whose commands
 it changed.
 
-What goes into the key: the kind of call and its arguments, the commands with every path to an
+What goes into the key: GENERATION, the kind of call and its arguments, the commands with every path to an
 existing file replaced by the hash of that file's content (a design tried from a folder of
 links hits the answers of the corpus run), and the CLI binary (path, size, modification time).
 What is never kept: timeouts, crashes of the session, anything that raised.
@@ -103,11 +103,19 @@ def _content_named(obj):
     return obj
 
 
+# Raise when a change to how the translator drives the engine makes it answer the same commands
+# differently, so answers kept before it are not handed back. 22 Dec: the lockstep session undid
+# the wrong step after a refusal under SolidCraft 0.69.1, and its answers stayed in the cache.
+GENERATION = 2
+
+
 def key(kind, cli, payload):
     """-> hex key, or None when the cache is off."""
     if folder() is None:
         return None
-    body = json.dumps([kind, _cli_id(cli), _content_named(payload)], sort_keys=True, separators=(",", ":"))
+    body = json.dumps(
+        [GENERATION, kind, _cli_id(cli), _content_named(payload)], sort_keys=True, separators=(",", ":")
+    )
     return hashlib.sha256(body.encode("utf-8")).hexdigest()
 
 

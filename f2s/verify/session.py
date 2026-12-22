@@ -396,7 +396,11 @@ class Session:
         fp = (
             tuple((t.get("id"), t.get("name")) for t in doc.get("timeline") or []),
             tuple(doc.get("bodies") or []),
-            tuple(sk.get("name") if isinstance(sk, dict) else sk for sk in doc.get("sketches") or []),
+            # with each sketch's curve count: an undo that takes back a curve shows (22 Dec)
+            tuple(
+                (sk.get("name"), sk.get("curves")) if isinstance(sk, dict) else sk
+                for sk in doc.get("sketches") or []
+            ),
             doc.get("active_sketch")
             if not isinstance(doc.get("active_sketch"), dict)
             else doc["active_sketch"].get("name"),
@@ -434,9 +438,19 @@ class Session:
         before = self.fingerprint()
         res, err = self.ex(name, c.get("params") or {})
         if err:
-            if self.fingerprint()[0] != before[0]:
-                # 15 Dec: take it back once; only if that fails is the design lost
-                _r, uerr = self.call("undo", {})
+            now = self.fingerprint()
+            if now[0] != before[0]:
+                if now[1] == before[1] and _only_sketch_closed(before[0], now[0]):
+                    # 22 Dec, SolidCraft 0.69.1: a refused feature command (solid.hole with
+                    # from_position on a face) still finishes the open sketch, and that is no undo
+                    # step: undo took back the sketch's last curve instead (InductiveProbeHalter
+                    # lost the line that splits Skizze2 in two). Open the sketch again.
+                    _r, uerr = self.ex("sketch.edit", {"sketch": before[0][3]})
+                elif now[1] == before[1]:
+                    raise RuntimeError("a refused command changed the design without an undo step")
+                else:
+                    # 15 Dec: take it back once; only if that fails is the design lost
+                    _r, uerr = self.call("undo", {})
                 if uerr or self.fingerprint()[0] != before[0]:
                     raise RuntimeError("a refused command left something behind")
             return f"error: step {len(self.applied) + 1} ({name}): {err}"
@@ -514,6 +528,11 @@ class Session:
         st["session"] = st.get("session", 0) + 1
         st["measured"] = st.get("measured", 0) + len(need)
         return [self.cache[nm] for nm in names], doc.get("timeline") or [], None
+
+
+def _only_sketch_closed(before, now):
+    """True when two fingerprints differ only in that a sketch was open before and none is now."""
+    return before[3] is not None and now[3] is None and before[:3] == now[:3] and before[4:] == now[4:]
 
 
 def _second_opinion(cli, s, cmds, st):

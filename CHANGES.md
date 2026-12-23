@@ -560,3 +560,12 @@ All from Fusion STEP exports, SolidCraft CLI 0.41.0; worth reporting upstream wi
 - A hole placed on the section face of a split body is refused once built: "Hole2: the reference
   `F59:section#[F26:side:l24,F28:inner(F26:side:l24)]` no longer exists as it was picked; reselect it"
   (Müllschublade Bohrung1 and Bohrung2 after Teilen1 and Teilen2, 19 Dec).
+- A refused feature command still finishes the open sketch, and that is no undo step (SolidCraft 0.69.1, 22 Dec).
+  `solid.hole` with `from_position: true` on a point that already lies on a face ("the hole's position is already on
+  a face. Omit from_position") and a `solid.extrude` join the kernel refuses ("SMLib boolean … certified_vertex_gaps:
+  imprinting on a face failed") both leave `active_sketch: null` with the undo count unchanged; a following `undo`
+  takes back the sketch's last curve. `sketch.edit {sketch}` opens it again without an undo step. Seen in
+  InductiveProbeHalter (Skizze2 lost the line that splits it in two) and FlexibleAbsaugungDrillPress (Skizze4 (3)
+  lost an arc). The lockstep session now reopens the sketch and fingerprints each sketch's curve count; the engine
+  cache key carries a generation (`GENERATION` in `f2s/verify/cache.py`) so answers given under the old handling
+  are not replayed.

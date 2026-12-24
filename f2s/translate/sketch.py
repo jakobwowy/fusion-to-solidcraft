@@ -118,14 +118,19 @@ def component_placement(comp, ctx):
     return all_rows[0]
 
 
-def placed_points(pts, step, ctx, tol=1e-3):
+def placed_points(pts, step, ctx, tol=1e-3, direction=None):
     """Points recorded in a component's own coordinates, moved to where the component is
     built; unchanged where they already lie on Fusion's bodies or the moved ones do not.
 
     17 Dec (SchubladenschrankHochEinReihig, Flächen versetzen1 in HochMitMittelQuerboden, four
     placements): the face point x = 497.5 is in the component's coordinates; the rebuild has the
     component's first placement 117 mm further in -X. Checked against the boxes of Fusion's
-    bodies before the step, as some records are in the design's coordinates."""
+    bodies before the step, as some records are in the design's coordinates.
+
+    24 Dec (BohrerSortierer Bohrung1 in Schubladenauszug, moved 7.5 mm by a slider joint): the
+    recorded point x = -7.5 lies on the side of the moved drawer's box, so both it and the moved
+    point counted as on the bodies and the hole stayed on the edge, half drilled. With a hole
+    `direction`, a tie goes to the points that lie further inside across the hole."""
     rows = component_placement(step.get("parent_component"), ctx)
     if not rows or not pts:
         return pts
@@ -137,6 +142,25 @@ def placed_points(pts, step, ctx, tol=1e-3):
     moved = [[round(sum(rows[i][k] * q[k] for k in range(3)) + rows[i][3], 9) for i in range(3)] for q in pts]
     if all(on(q) for q in moved) and not all(on(q) for q in pts):
         return moved
+    if direction and all(on(q) for q in moved) and all(on(q) for q in pts):
+        # the direction is in the component's axes too: turned like the moved points
+        turned = [sum(rows[i][k] * direction[k] for k in range(3)) for i in range(3)]
+        axes = [i for i in range(3) if abs(turned[i]) < 1e-9]
+        if axes and len(axes) < 3:
+
+            def margin(q):
+                # the depth of q inside the boxes holding it, across the hole only
+                return max(
+                    (
+                        min(min(q[i] - b[0][i], b[1][i] - q[i]) for i in axes)
+                        for b in boxes
+                        if all(b[0][i] - tol <= q[i] <= b[1][i] + tol for i in range(3))
+                    ),
+                    default=-1.0,
+                )
+
+            if all(margin(q) <= tol for q in pts) and all(margin(q) > tol for q in moved):
+                return moved
     return pts
 
 
@@ -756,7 +780,10 @@ def _merged_regions(left, used):
                     key = (next(iter(sk)), f.get("index"))
                     if fa is None or not fc or key in used:
                         continue
-                    if abs(fa - a) <= 0.01 * max(a, fa) + 1e-4 and math.hypot(fc[0] - cx, fc[1] - cy) <= 0.02 * math.sqrt(max(a, fa)) + 1e-3:
+                    if (
+                        abs(fa - a) <= 0.01 * max(a, fa) + 1e-4
+                        and math.hypot(fc[0] - cx, fc[1] - cy) <= 0.02 * math.sqrt(max(a, fa)) + 1e-3
+                    ):
                         hit = (combo, key)
                         break
                 if hit:

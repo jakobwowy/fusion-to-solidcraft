@@ -218,7 +218,7 @@ def emit_hole(step, out, ctx):
     elif positions:
         from f2s.translate.sketch import placed_points
 
-        positions = placed_points(positions, step, ctx)
+        positions = placed_points(positions, step, ctx, direction=_unwrap(p.get("direction")))
     if not positions or not d:
         raise Skip("hole has no recorded position or diameter")
     params = {"diameter": d, "type": "simple"}
@@ -291,7 +291,12 @@ def emit_hole(step, out, ctx):
     else:
         for pos in positions:
             out.append({"command": "solid.hole", "params": dict(params, position=pos)})
-    res = {"diameter": d, "type": params["type"], "thread": params.get("thread"), "holes": len(ends or positions)}
+    res = {
+        "diameter": d,
+        "type": params["type"],
+        "thread": params.get("thread"),
+        "holes": len(ends or positions),
+    }
     if moved:
         res["positions_from"] = "sketch in the rebuild"
     return res
@@ -309,10 +314,22 @@ def counterbore_as_cut(cmds):
     out, changed = [], False
     for c in cmds:
         p = c.get("params") or {}
-        if c.get("command") != "solid.hole" or p.get("type") != "counterbore" or p.get("measure_from") != "position" or not p.get("direction") or "to" in p:
+        if (
+            c.get("command") != "solid.hole"
+            or p.get("type") != "counterbore"
+            or p.get("measure_from") != "position"
+            or not p.get("direction")
+            or "to" in p
+        ):
             out.append(c)
             continue
-        cyl = {"diameter": p["cb_diameter"], "height": p["cb_depth"], "base": p["position"], "axis": p["direction"], "operation": "cut"}
+        cyl = {
+            "diameter": p["cb_diameter"],
+            "height": p["cb_depth"],
+            "base": p["position"],
+            "axis": p["direction"],
+            "operation": "cut",
+        }
         if p.get("targets"):
             cyl["targets"] = p["targets"]
         out.append({"command": "solid.cylinder", "params": cyl})

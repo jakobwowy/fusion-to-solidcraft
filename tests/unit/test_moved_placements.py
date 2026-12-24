@@ -70,6 +70,24 @@ class SeveralPlacements(unittest.TestCase):
         self.assertEqual(K.placed_points([[5, 120, 5]], step, ctx), [[5, 3.0, 5]])
         self.assertEqual(K.placed_points([[5, 5, 5]], step, ctx), [[5, 5, 5]])
 
+    def test_hole_on_the_edge_of_a_moved_body_moves_across(self):
+        # 24 Dec (BohrerSortierer Bohrung1): drawer moved 7.5 mm in X and 3 mm in Z by a slider;
+        # the recorded point lies on the side of the moved box, the moved one in its middle.
+        moved = [1.0, 0.0, 0.0, 0.75, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.3, 0.0, 0.0, 0.0, 1.0]
+        ctx = {
+            "placements": {"Auszug:1": ("Auszug", moved)},
+            "fusion_bodies": [{"name": "K1", "bbox_mm": [[-7.5, 0, 3], [7.5, 240, 28]]}],
+        }
+        step = {"parent_component": "Auszug"}
+        self.assertEqual(K.placed_points([[-7.5, 0, 12.5]], step, ctx), [[-7.5, 0, 12.5]])
+        self.assertEqual(
+            K.placed_points([[-7.5, 0, 12.5]], step, ctx, direction=[0, 1, 0]), [[0.0, 0.0, 15.5]]
+        )
+        # a point already inside across the hole stays
+        self.assertEqual(
+            K.placed_points([[-2.0, 0, 12.5]], step, ctx, direction=[0, 1, 0]), [[-2.0, 0, 12.5]]
+        )
+
 
 class MirrorPlane(unittest.TestCase):
     def test_origin_plane_of_a_placed_component(self):

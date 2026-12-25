@@ -89,6 +89,11 @@ GROUPS = {
 # loaded to be read, so a smoke test on five beats discovering a problem on five hundred.
 INPUT_BUDGET_S = 1800    # Crosslink: per visit, seconds spent on before-step input reads (30 Nov: resumed next visit)
 MEASURE_BUDGET_S = 2400   # Crosslink: per design, stop per-step measuring after this many seconds (schema 25: was 600; a 160-step assembly with a linked motherboard needs more)
+# Etappen (25 Dec): read only the steps before this timeline index. The marker is moved there
+# first, so nothing after it is ever recomputed (a mesh step later in the timeline then needs no
+# mesh base, and the steps before it are read with rollbacks and states). The document is closed
+# without saving, as always. None reads the whole timeline.
+STOP_AT = None
 LIMIT = 0        # every design (Crosslink: was 3 for the smoke test on 12 Nov)
 # ---------------------------------------------------------------------------
 
@@ -3077,6 +3082,15 @@ def describe_design(design, data_file, parts):
         _ROLLBACK["skip"] = None
         _ROLLBACK["min_index"] = 0
         mesh_base = None
+        stop = tl.count
+        if isinstance(STOP_AT, int) and 0 < STOP_AT < tl.count:
+            try:
+                tl.markerPosition = STOP_AT
+                adsk.doEvents()
+                stop = STOP_AT
+                doc["stop_at"] = STOP_AT
+            except Exception as e:
+                doc["stop_at_error"] = str(e)[:120]
         try:
             opened = expand_groups(tl)
             if opened:
@@ -3085,6 +3099,7 @@ def describe_design(design, data_file, parts):
             doc["groups_error"] = str(e)[:120]
         try:
             kinds, _names = _B.timeline_kinds(tl)
+            kinds = kinds[:stop]
             last = max((i for i, n in enumerate(kinds) if _B.is_mesh_step(n)), default=None)
             if last is not None:
                 n = kinds[last]
@@ -3118,7 +3133,7 @@ def describe_design(design, data_file, parts):
         # steps after it are still in the timeline; the rebuild rolls its own marker there too.
         try:
             doc["marker_position"] = tl.markerPosition
-            doc["timeline_count"] = tl.count
+            doc["timeline_count"] = stop
         except Exception:
             pass
         t_design = time.time()
@@ -3131,7 +3146,7 @@ def describe_design(design, data_file, parts):
         prev = {"bodies": [], "meshes": [], "places": {}}   # as they stood after the step before
         del _PENDING_EXTRA[:]
         _EXPORT_S["s"] = 0.0
-        for i in range(tl.count):
+        for i in range(stop):
             if i % 50 == 49:
                 mem_over()
             tobj = tl.item(i)

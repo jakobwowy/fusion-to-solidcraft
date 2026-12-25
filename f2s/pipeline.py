@@ -811,6 +811,8 @@ def translate(doc, with_constraints=False, cli=None):
         "src_dir": doc.get("_dir"),
         "schema": doc.get("schema"),
         "timeline": doc.get("timeline") or [],
+        # a part split out of an assembly (f2s.split): one component's bodies only
+        "split_part": bool(doc.get("split_from")),
     }
     vol_offset[threading.get_ident()] = {}
     omit_offset[threading.get_ident()] = {}

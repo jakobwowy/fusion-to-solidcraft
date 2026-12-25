@@ -29,6 +29,14 @@ def _body_names(v):
 def sc_body(name, ctx):
     """The rebuild's name for a Fusion body (matched by extent and volume after each step)."""
     got = (ctx.get("names") or {}).get(name)
+    if not got and ctx.get("split_part"):
+        # 25 Dec: a part split out of an assembly that has one body on each side is that body,
+        # even when an earlier step left it a little off (an omitted chamfer): the step check
+        # after the step still compares it with Fusion's.
+        built = ctx.get("built") or []
+        fusion = [b for b in ctx.get("fusion_bodies") or [] if b.get("solid") is not False]
+        if len(built) == 1 and len(fusion) == 1 and fusion[0].get("name") == name:
+            got = built[0].get("name")
     if not got:
         raise Skip(f"body {name} has no counterpart in the rebuild")
     return got

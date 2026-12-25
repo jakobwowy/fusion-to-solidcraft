@@ -242,6 +242,17 @@ def emit_hole(step, out, ctx):
         des = ((p.get("tappedHoleInfo") or {}).get("threadDesignation") or "").strip()
         if des:
             params["thread"] = des
+            # 25 Dec (PrinterInABox, three M3 holes): Fusion models a tapped hole at the
+            # thread's minor diameter (M3: 2.529 mm); SolidCraft takes the tap drill and refuses
+            # anything larger than the standard one (M3x0.5: 2.5 mm). Drill the standard size.
+            import re
+
+            m = re.match(r"^M(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)", des)
+            dv = re.match(r"^\s*(\d+(?:\.\d+)?)\s*(mm)?\s*$", str(d))
+            if m and dv:
+                drill = float(m.group(1)) - float(m.group(2))
+                if float(dv.group(1)) > drill + 1e-9:
+                    params["diameter"] = f"{drill:g} mm"
     elif tap not in (0, 1):
         raise Skip("taper tapped holes are not translated yet")
     direction = moved[1] if moved else _unwrap(p.get("direction"))

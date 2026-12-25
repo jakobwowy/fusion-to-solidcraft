@@ -452,6 +452,32 @@ def part_timeline(doc, rec):
     for a in arrivals:
         for n in [a["from_body"]] + a["siblings"]:
             track_until[(a["from"], n)] = max(track_until.get((a["from"], n), -1), a["step"])
+    def _helpers_out(s, r, i):
+        """After the step that used them, take the helper bodies out again."""
+        left = [
+            b for b in s.get("bodies_after") or []
+            if help_until.get((b.get("component"), b.get("name"))) == i
+        ]
+        if not left:
+            return
+        gone = [dict(x, component=comp) for x in left]
+        after = [b for b in r.get("bodies_after") or [] if b not in gone]
+        steps.append(
+            {
+                "index": i + 0.5,
+                "name": "helper bodies out",
+                "entity": "RemoveFeature",
+                "suppressed": False,
+                "parent_component": comp,
+                "x": {"props": {"type": "RemoveFeature"}, "inputs": {}},
+                "bodies_after": after,
+                "state": _state_of(after),
+                "split_note": "bodies of {} used by the step before, not part of {}".format(
+                    ", ".join(sorted({b.get("component") for b in left})), comp
+                ),
+            }
+        )
+
     start = min([first] + sorted(giver_idx) + sorted(foreign_sketch))
     added = []
     if primary and place_matrix:
@@ -515,6 +541,7 @@ def part_timeline(doc, rec):
                 r["state"] = _state_of(r["bodies_after"])
             r["split_note"] = f"step of {g} that made a body {comp} receives later"
             steps.append(r)
+            _helpers_out(s, r, i)
             continue
         if i in arrive_at and any(a["siblings"] for a in arrive_at[i]):
             # the arriving body under the name it had in the giver, so that only the bodies made
@@ -608,27 +635,7 @@ def part_timeline(doc, rec):
         if own:
             _foreign_components(s.get("x"), comp, foreign)
         steps.append(r)
-        left = [
-            b for b in s.get("bodies_after") or []
-            if help_until.get((b.get("component"), b.get("name"))) == i
-        ]
-        if left:
-            after = [b for b in r.get("bodies_after") or [] if b not in [dict(x, component=comp) for x in left]]
-            steps.append(
-                {
-                    "index": i + 0.5,
-                    "name": "helper bodies out",
-                    "entity": "RemoveFeature",
-                    "suppressed": False,
-                    "parent_component": comp,
-                    "x": {"props": {"type": "RemoveFeature"}, "inputs": {}},
-                    "bodies_after": after,
-                    "state": _state_of(after),
-                    "split_note": "bodies of {} used by the step before, not part of {}".format(
-                        ", ".join(sorted({b.get("component") for b in left})), comp
-                    ),
-                }
-            )
+        _helpers_out(s, r, i)
     last_bodies = []
     for r in steps:
         if isinstance(r.get("bodies_after"), list):

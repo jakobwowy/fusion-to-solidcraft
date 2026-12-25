@@ -115,5 +115,50 @@ class Split(unittest.TestCase):
         self.assertEqual(info["steps_dropped"], [])
 
 
+def box_doc():
+    """A box component makes two boards in one extrude; each becomes a component of its own."""
+    b1, b2 = body("Floor", "Box", 10.0), body("Lid", "Box", 10.0)
+    return {
+        "name": "Asm",
+        "timeline": [
+            {"index": 0, "entity": "Occurrence", "name": "Box:1",
+             "occurrences_added": [{"full_path": "Box:1", "component": "Box", "after": I}]},
+            {"index": 1, "entity": "Sketch", "name": "Section", "parent_component": "Box", "bodies_after": []},
+            {"index": 2, "entity": "ExtrudeFeature", "name": "E", "parent_component": "Box",
+             "profiles": [{"sketch": "Section"}], "bodies_after": [b1, b2]},
+            {"index": 3, "entity": "Occurrence", "name": "Lid:1",
+             "occurrences_added": [{"full_path": "Lid:1", "component": "Lid", "after": I}],
+             "bodies_after": [b1, dict(b2, component="Lid")]},
+            {"index": 4, "entity": "Occurrence", "name": "Floor:1",
+             "occurrences_added": [{"full_path": "Floor:1", "component": "Floor", "after": I}],
+             "bodies_after": [dict(b1, component="Floor"), dict(b2, component="Lid")]},
+            {"index": 5, "entity": "Sketch", "name": "Holes", "parent_component": "Floor",
+             "bodies_after": [dict(b1, component="Floor"), dict(b2, component="Lid")]},
+            {"index": 6, "entity": "ExtrudeFeature", "name": "Cut", "parent_component": "Floor",
+             "bodies_after": [body("Floor", "Floor", 9.0), dict(b2, component="Lid")]},
+        ],
+    }
+
+
+class Arrivals(unittest.TestCase):
+    def test_board_takes_the_extrude_that_made_it(self):
+        d = box_doc()
+        rec = next(r for r in plan(d) if r["component"] == "Floor")
+        out, info = part_timeline(d, rec)
+        kinds = [(s["index"], s["entity"]) for s in out["timeline"]]
+        self.assertEqual(
+            kinds,
+            [(0, "JointOrigin"), (1, "Sketch"), (2, "ExtrudeFeature"), (4, "RemoveFeature"), (5, "Sketch"),
+             (6, "ExtrudeFeature")],
+        )
+        arr = info["arrivals"][0]
+        self.assertEqual((arr["from"], arr["from_body"], arr["siblings"]), ("Box", "Floor", ["Lid"]))
+        made = out["timeline"][2]["bodies_after"]
+        self.assertEqual(sorted(b["name"] for b in made), ["Floor", "Lid"])
+        self.assertTrue(all(b["component"] == "Floor" for b in made))
+        self.assertEqual([b["name"] for b in out["timeline"][3]["bodies_after"]], ["Floor"])
+        self.assertEqual(out["final_state"]["volume_mm3"], 9.0)
+
+
 if __name__ == "__main__":
     unittest.main()

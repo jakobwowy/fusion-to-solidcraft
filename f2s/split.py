@@ -137,6 +137,101 @@ def _handoffs(tl, comp, first, last):
     return drop, strip, sorted(removes.items()), handed
 
 
+def _arrivals(tl, comp, last):
+    """Bodies that come into `comp` from another component (Fusion's "create components from
+    bodies", or a body moved into it) before or while it is modelled.
+
+    -> [{"step", "body", "from", "from_body", "siblings", "giver_steps"}]: the step where it
+       arrives, the giving component, the giver's own steps that made or changed it (and the
+       sketches they use), and the bodies those steps made alongside it, which stay behind.
+    """
+    out = []
+    prev_all = []
+    seen_mine = set()
+    for s in tl:
+        i = s["index"]
+        if i > last:
+            break
+        if s.get("suppressed") or not isinstance(s.get("bodies_after"), list):
+            continue
+        after = [b for b in s["bodies_after"] if b.get("solid") is not False]
+        own = s.get("parent_component") == comp and s.get("entity") != "Occurrence"
+        mine = {b.get("name") for b in after if b.get("component") == comp}
+        if not own:
+            for b in after:
+                if b.get("component") != comp or b.get("name") in seen_mine:
+                    continue
+                v = b.get("volume_mm3") or 0.0
+                giver = [
+                    g
+                    for g in prev_all
+                    if g.get("component") != comp
+                    and abs((g.get("volume_mm3") or 0.0) - v) <= 1e-6 * max(v, 1.0) + 1e-6
+                    and not any(
+                        a.get("component") == g.get("component") and a.get("name") == g.get("name")
+                        for a in after
+                    )
+                ]
+                if giver:
+                    g = giver[0]
+                    out.append({"step": i, "body": b.get("name"), "from": g.get("component"), "from_body": g.get("name")})
+        seen_mine |= mine
+        prev_all = after
+    for arr in out:
+        _giver_steps(tl, arr)
+    return out
+
+
+def _giver_steps(tl, arr):
+    """Fill in the giver's steps that made or changed the arriving body (see _arrivals)."""
+    g, name, a = arr["from"], arr["from_body"], arr["step"]
+    prev_vol, steps, made_with = None, [], set()
+    for s in tl:
+        if s["index"] >= a:
+            break
+        if s.get("suppressed") or s.get("parent_component") != g or s.get("entity") == "Occurrence":
+            continue
+        if s.get("entity") in JOINT_KINDS or s.get("entity") in PASSIVE:
+            continue
+        ba = s.get("bodies_after")
+        if not isinstance(ba, list):
+            continue
+        before_names = set()
+        for r in tl:
+            if r["index"] >= s["index"]:
+                break
+            if isinstance(r.get("bodies_after"), list):
+                before_names = {b.get("name") for b in r["bodies_after"] if b.get("component") == g}
+        mine = [b for b in ba if b.get("component") == g and b.get("name") == name]
+        if not mine:
+            continue
+        v = mine[0].get("volume_mm3") or 0.0
+        if prev_vol is None or abs(v - prev_vol) > 1e-3:
+            steps.append(s["index"])
+            if prev_vol is None:
+                made_with = {b.get("name") for b in ba if b.get("component") == g} - before_names - {name}
+        prev_vol = v
+    sketches = set()
+    for s in tl:
+        if s["index"] in steps:
+            for p in s.get("profiles") or []:
+                if isinstance(p, dict) and p.get("sketch"):
+                    sketches.add(p["sketch"])
+            if isinstance(s.get("sketch"), str):
+                sketches.add(s["sketch"])
+    for s in tl:
+        if (
+            s["index"] < a
+            and s.get("parent_component") == g
+            and s.get("entity") == "Sketch"
+            and s.get("name") in sketches
+            and (not steps or s["index"] < max(steps))
+        ):
+            steps.append(s["index"])
+    arr["giver_steps"] = sorted(steps)
+    arr["siblings"] = sorted(made_with)
+
+
 def plan(doc):
     """One record per local component with features of its own, in timeline order."""
     tl = doc.get("timeline") or []
@@ -193,25 +288,81 @@ def part_timeline(doc, rec):
                     break
             if place_matrix:
                 break
+    arrivals = [a for a in _arrivals(tl, comp, last) if a.get("giver_steps")]
+    giver_idx = {i for a in arrivals for i in a["giver_steps"]}
+    lineage = {}  # giver component -> body names followed through its steps
+    for a in arrivals:
+        lineage.setdefault(a["from"], set()).update([a["from_body"]] + a["siblings"])
+    start = min([first] + sorted(giver_idx))
+    added = []
     if primary and place_matrix:
+        added.append({"full_path": primary, "component": comp, "linked": False, "after": place_matrix})
+    for g in lineage:
+        for s in tl:
+            got = [
+                x
+                for x in s.get("occurrences_added") or []
+                if x.get("component") == g and not x.get("linked") and isinstance(x.get("after"), list)
+            ]
+            if got:
+                added.append(dict(got[0]))
+                break
+    if added:
+        at = rec["placement_step"] if rec["placement_step"] is not None else first - 1
         steps.append(
             {
-                "index": rec["placement_step"] if rec["placement_step"] is not None else first - 1,
-                "name": "placement of " + primary,
+                "index": min(at, start - 1),
+                "name": "placement of " + (primary or comp),
                 "entity": "JointOrigin",
                 "suppressed": False,
                 "parent_component": None,
-                "occurrences_added": [
-                    {"full_path": primary, "component": comp, "linked": False, "after": place_matrix}
-                ],
+                "occurrences_added": added,
                 "split_note": "placement record added by f2s.split",
             }
         )
     end_matrix = place_matrix
     drop, strip, removes, handed = _handoffs(tl, comp, first, last)
     remove_at = dict(removes)
+    arrive_at = {}
+    for a in arrivals:
+        arrive_at.setdefault(a["step"], []).append(a)
     for s in tl:
         i = s["index"]
+        if i in giver_idx and not s.get("suppressed"):
+            g = s.get("parent_component")
+            r = dict(s)
+            r.pop("occurrences_added", None)
+            r.pop("occurrences_moved", None)
+            r.pop("state_step", None)
+            if isinstance(s.get("bodies_after"), list):
+                r["bodies_after"] = [
+                    dict(b, component=comp)
+                    for b in s["bodies_after"]
+                    if b.get("component") == g and b.get("name") in lineage.get(g, ())
+                ]
+                r["state"] = _state_of(r["bodies_after"])
+            r["split_note"] = f"step of {g} that made a body {comp} receives later"
+            steps.append(r)
+            continue
+        if i in arrive_at and any(a["siblings"] for a in arrive_at[i]):
+            after = [
+                b for b in s.get("bodies_after") or [] if b.get("component") == comp and b.get("name") not in strip
+            ]
+            steps.append(
+                {
+                    "index": i,
+                    "name": f"bodies arrive in {comp}",
+                    "entity": "RemoveFeature",
+                    "suppressed": False,
+                    "parent_component": comp,
+                    "x": {"props": {"type": "RemoveFeature"}, "inputs": {}},
+                    "bodies_after": after,
+                    "state": _state_of(after),
+                    "split_note": "bodies made alongside stay with "
+                    + ", ".join(sorted({a["from"] for a in arrive_at[i]})),
+                }
+            )
+            continue
         if i < first or i > last or s.get("suppressed") or i in drop:
             continue
         if i in remove_at:
@@ -299,6 +450,7 @@ def part_timeline(doc, rec):
         "moves_kept": moves,
         "foreign_components": sorted(foreign),
         "steps_dropped": sorted(drop),
+        "arrivals": arrivals,
         "bodies_handed_off": handed,
         "bodies_end": len(last_bodies),
         "volume_end_mm3": _state_of(last_bodies)["volume_mm3"],
@@ -307,12 +459,28 @@ def part_timeline(doc, rec):
     return out, info
 
 
-def split(path, outdir, only=None):
+def merge_early(doc, early):
+    """Take the steps before `early`'s stop (an extraction with STOP_AT) from `early`.
+
+    A design with a mesh step is read from behind it (mesh base); the steps before it then have
+    no states and no edges. Read again only up to the mesh step, they have both. -> doc
+    """
+    stop = early.get("stop_at") or early.get("timeline_count") or len(early.get("timeline") or [])
+    got = {s["index"]: s for s in early.get("timeline") or [] if s["index"] < stop}
+    doc["timeline"] = [got.get(s["index"], s) if s["index"] < stop else s for s in doc.get("timeline") or []]
+    doc["early_from"] = {"stop_at": stop, "steps": len(got)}
+    return doc
+
+
+def split(path, outdir, only=None, early=None):
     """Write the part timelines of one assembly and a manifest. -> manifest dict"""
     from f2s.model.load import expand_linked
 
     with open(path, encoding="utf-8") as fh:
         doc = expand_linked(json.load(fh))
+    if early:
+        with open(early, encoding="utf-8") as fh:
+            doc = merge_early(doc, expand_linked(json.load(fh)))
     os.makedirs(outdir, exist_ok=True)
     parts = []
     for rec in plan(doc):
@@ -344,8 +512,9 @@ def main(argv=None):
     ap.add_argument("timeline", help=".timeline.json of the assembly")
     ap.add_argument("outdir", help="folder for the part timelines and split.json")
     ap.add_argument("--only", nargs="*", help="components to write (default: all)")
+    ap.add_argument("--early", help="timeline read only up to a mesh step (STOP_AT); its steps replace those before it")
     a = ap.parse_args(argv)
-    m = split(a.timeline, a.outdir, set(a.only) if a.only else None)
+    m = split(a.timeline, a.outdir, set(a.only) if a.only else None, a.early)
     for p in m["parts"]:
         flags = []
         if p["placements_added_while_modelling"]:

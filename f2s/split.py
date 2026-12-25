@@ -137,6 +137,12 @@ def _handoffs(tl, comp, first, last):
     return drop, strip, sorted(removes.items()), handed
 
 
+def _same_box(a, b, tol=1e-3):
+    if not a or not b:
+        return False
+    return all(abs(x - y) <= tol for p, q in zip(a, b) for x, y in zip(p, q))
+
+
 def _arrivals(tl, comp, last):
     """Bodies that come into `comp` from another component (Fusion's "create components from
     bodies", or a body moved into it) before or while it is modelled.
@@ -162,18 +168,17 @@ def _arrivals(tl, comp, last):
                 if b.get("component") != comp or b.get("name") in seen_mine:
                     continue
                 v = b.get("volume_mm3") or 0.0
+                # by place and volume: Fusion renames bodies when it makes components of them
                 giver = [
                     g
                     for g in prev_all
                     if g.get("component") != comp
                     and abs((g.get("volume_mm3") or 0.0) - v) <= 1e-6 * max(v, 1.0) + 1e-6
-                    and not any(
-                        a.get("component") == g.get("component") and a.get("name") == g.get("name")
-                        for a in after
-                    )
+                    and _same_box(g.get("bbox_mm"), b.get("bbox_mm"))
                 ]
                 if giver:
-                    g = giver[0]
+                    same = giver[:1]
+                    g = (same or giver)[0]
                     out.append({"step": i, "body": b.get("name"), "from": g.get("component"), "from_body": g.get("name")})
         seen_mine |= mine
         prev_all = after
@@ -270,6 +275,38 @@ def plan(doc):
             "group": (primary.get("full_path") or "").split("+")[0].rsplit(":", 1)[0] if primary else comp,
         }
         out.append(rec)
+    # components with no feature of their own whose bodies came from another component
+    # (Fusion's "create components from bodies"): a part too, made of the giver's steps
+    have = {r["component"] for r in out}
+    linked = {a.get("component") for s in tl for a in s.get("occurrences_added") or [] if a.get("linked")}
+    seen = []
+    for s in tl:
+        for b in s.get("bodies_after") or []:
+            c = b.get("component")
+            if c and c not in have and c not in linked and c not in seen:
+                seen.append(c)
+    end = tl[-1]["index"] if tl else 0
+    for comp in seen:
+        arr = [a for a in _arrivals(tl, comp, end) if a.get("giver_steps")]
+        if not arr:
+            continue
+        at = arr[0]["step"]
+        places = added.get(comp, [])[:1]
+        primary = places[0][1] if places else None
+        out.append(
+            {
+                "component": comp,
+                "first": at,
+                "last": at,
+                "steps": 0,
+                "placement": primary.get("full_path") if primary else None,
+                "placement_step": places[0][0] if places else None,
+                "placements_before": len(places),
+                "placements_added_while_modelling": [],
+                "group": (primary.get("full_path") or "").split("+")[0].rsplit(":", 1)[0] if primary else comp,
+                "made_by": arr[0]["from"],
+            }
+        )
     out.sort(key=lambda r: r["first"])
     return out
 
@@ -345,8 +382,13 @@ def part_timeline(doc, rec):
             steps.append(r)
             continue
         if i in arrive_at and any(a["siblings"] for a in arrive_at[i]):
+            # the arriving body under the name it had in the giver, so that only the bodies made
+            # alongside it are taken out (Fusion may rename both when it makes the component)
+            renamed = {a["body"]: a["from_body"] for a in arrive_at[i]}
             after = [
-                b for b in s.get("bodies_after") or [] if b.get("component") == comp and b.get("name") not in strip
+                dict(b, name=renamed.get(b.get("name"), b.get("name")))
+                for b in s.get("bodies_after") or []
+                if b.get("component") == comp and b.get("name") not in strip
             ]
             steps.append(
                 {

@@ -251,7 +251,10 @@ def plan(doc):
             if a.get("component") and not a.get("linked"):
                 added.setdefault(a["component"], []).append((s["index"], a))
     out = []
+    root = doc.get("name")
     for comp, steps in feats.items():
+        if comp == root:
+            continue  # the design's own root: assembly level, not a part
         modelling = [
             s for s in steps if s.get("entity") not in JOINT_KINDS and s.get("entity") not in PASSIVE
         ]
@@ -283,7 +286,7 @@ def plan(doc):
     for s in tl:
         for b in s.get("bodies_after") or []:
             c = b.get("component")
-            if c and c not in have and c not in linked and c not in seen:
+            if c and c != root and c not in have and c not in linked and c not in seen:
                 seen.append(c)
     end = tl[-1]["index"] if tl else 0
     for comp in seen:
@@ -330,7 +333,33 @@ def part_timeline(doc, rec):
     lineage = {}  # giver component -> body names followed through its steps
     for a in arrivals:
         lineage.setdefault(a["from"], set()).update([a["from_body"]] + a["siblings"])
-    start = min([first] + sorted(giver_idx))
+    # sketches of other components that this one's features use (PlatzHalterGeeetechExtruder
+    # extrudes from a sketch of ExtruderMountGeeetech): taken along, they make no bodies
+    foreign_sketch = {}
+    used = set()
+    for s in tl:
+        if first <= s["index"] <= last and s.get("parent_component") == comp and not s.get("suppressed"):
+            for p in s.get("profiles") or []:
+                if isinstance(p, dict) and p.get("sketch"):
+                    used.add((p["sketch"], s["index"]))
+    for name, at in used:
+        own_sk = any(
+            r.get("entity") == "Sketch" and r.get("name") == name and r.get("parent_component") == comp
+            and r["index"] < at
+            for r in tl
+        )
+        if own_sk:
+            continue
+        cand = [
+            r for r in tl
+            if r.get("entity") == "Sketch" and r.get("name") == name and r["index"] < at and not r.get("suppressed")
+        ]
+        if cand:
+            foreign_sketch[cand[-1]["index"]] = cand[-1].get("parent_component")
+    for g in set(foreign_sketch.values()):
+        if g and g != comp:
+            lineage.setdefault(g, set())
+    start = min([first] + sorted(giver_idx) + sorted(foreign_sketch))
     added = []
     if primary and place_matrix:
         added.append({"full_path": primary, "component": comp, "linked": False, "after": place_matrix})
@@ -358,13 +387,24 @@ def part_timeline(doc, rec):
             }
         )
     end_matrix = place_matrix
-    drop, strip, removes, handed = _handoffs(tl, comp, first, last)
+    end = tl[-1]["index"] if tl else last
+    drop, strip, removes, handed = _handoffs(tl, comp, first, end)
     remove_at = dict(removes)
     arrive_at = {}
     for a in arrivals:
         arrive_at.setdefault(a["step"], []).append(a)
     for s in tl:
         i = s["index"]
+        if i in foreign_sketch:
+            r = dict(s)
+            for k in ("occurrences_added", "occurrences_moved", "state_step"):
+                r.pop(k, None)
+            if isinstance(s.get("bodies_after"), list):
+                r["bodies_after"] = [b for b in s["bodies_after"] if b.get("component") == comp]
+                r["state"] = _state_of(r["bodies_after"])
+            r["split_note"] = f"sketch of {s.get('parent_component')} that {comp} uses"
+            steps.append(r)
+            continue
         if i in giver_idx and not s.get("suppressed"):
             g = s.get("parent_component")
             r = dict(s)
@@ -405,7 +445,7 @@ def part_timeline(doc, rec):
                 }
             )
             continue
-        if i < first or i > last or s.get("suppressed") or i in drop:
+        if (i < first or i > last) and i not in remove_at or s.get("suppressed") or i in drop:
             continue
         if i in remove_at:
             after = [
@@ -426,6 +466,8 @@ def part_timeline(doc, rec):
                     ),
                 }
             )
+            if i > last:
+                continue
         own = s.get("parent_component") == comp and s.get("entity") != "Occurrence"
         moved = [
             mv
@@ -493,6 +535,7 @@ def part_timeline(doc, rec):
         "foreign_components": sorted(foreign),
         "steps_dropped": sorted(drop),
         "arrivals": arrivals,
+        "foreign_sketches": sorted(foreign_sketch),
         "bodies_handed_off": handed,
         "bodies_end": len(last_bodies),
         "volume_end_mm3": _state_of(last_bodies)["volume_mm3"],

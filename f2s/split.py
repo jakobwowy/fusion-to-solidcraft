@@ -237,6 +237,66 @@ def _giver_steps(tl, arr):
     arr["siblings"] = sorted(made_with)
 
 
+def _body_refs(obj, out, depth=0):
+    """(name, component or None) of every body a step's recorded inputs mention."""
+    if depth > 10:
+        return
+    if isinstance(obj, dict):
+        if isinstance(obj.get("name"), str) and "component" in obj and ("volume_mm3" in obj or "bbox_mm" in obj):
+            out.add((obj["name"], obj.get("component")))
+        if isinstance(obj.get("body"), str):
+            out.add((obj["body"], None))
+        for v in obj.values():
+            _body_refs(v, out, depth + 1)
+    elif isinstance(obj, list):
+        for v in obj:
+            _body_refs(v, out, depth + 1)
+
+
+def _helper_bodies(tl, comp, scan, lineage):
+    """Bodies of other components that the steps in `scan` use (a face to extrude from, a body
+    to combine with). Bodies the part follows anyway (`lineage`: giver -> names) and bodies the
+    step itself makes are not helpers. -> [{"step", "body", "from"}]"""
+    out, before = [], []
+    for s in tl:
+        i = s["index"]
+        if i > max(scan, default=-1):
+            break
+        if (
+            i in scan
+            and isinstance(s.get("x"), dict)
+            and s.get("entity") not in JOINT_KINDS
+            and s.get("entity") not in PASSIVE
+        ):
+            g = s.get("parent_component")
+            # only where the other body's shape goes into this one: a face used as profile, the
+            # bodies of a combine. A face that only bounds an extent is found by its point.
+            refs = set()
+            props, ins = s["x"].get("props") or {}, s["x"].get("inputs") or {}
+            for key in ("profile", "targetBody", "toolBodies"):
+                _body_refs(props.get(key), refs)
+                _body_refs(ins.get(key), refs)
+            followed = {(c, n) for c, ns in lineage.items() for n in ns} | {
+                (b.get("component"), b.get("name")) for b in before if b.get("component") == comp
+            }
+            made = {b.get("name") for b in s.get("bodies_after") or [] if b.get("component") in (comp, g)}
+            made -= {b.get("name") for b in before if b.get("component") in (comp, g)}
+            for name, c in sorted(refs, key=str):
+                if name in made or c == comp:
+                    continue
+                cand = [
+                    b for b in before
+                    if b.get("name") == name and b.get("component") != comp and (c is None or b.get("component") == c)
+                    and (b.get("component"), name) not in followed
+                ]
+                hit = {"step": i, "body": name, "from": cand[0].get("component")} if cand else None
+                if len({b.get("component") for b in cand}) == 1 and hit not in out:
+                    out.append(hit)
+        if isinstance(s.get("bodies_after"), list):
+            before = s["bodies_after"]
+    return out
+
+
 def plan(doc):
     """One record per local component with features of its own, in timeline order."""
     tl = doc.get("timeline") or []
@@ -359,6 +419,39 @@ def part_timeline(doc, rec):
     for g in set(foreign_sketch.values()):
         if g and g != comp:
             lineage.setdefault(g, set())
+    # bodies of other components that this one's features take (a face to extrude from, a
+    # body to combine with): built along from their own steps, taken out after the step
+    own_idx = {
+        s["index"] for s in tl
+        if first <= s["index"] <= last and s.get("parent_component") == comp and s.get("entity") != "Occurrence"
+    }
+    helpers = []
+    scan = own_idx | giver_idx
+    for _round in range(4):  # a helper may need a helper of its own (AbstandHalter2-0)
+        new = []
+        for h in _helper_bodies(tl, comp, scan, lineage):
+            if any(x["from"] == h["from"] and x["body"] == h["body"] for x in helpers):
+                continue
+            arr = {"from": h["from"], "from_body": h["body"], "step": h["step"]}
+            _giver_steps(tl, arr)
+            if arr["giver_steps"]:
+                h["giver_steps"] = arr["giver_steps"]
+                new.append(h)
+        if not new:
+            break
+        for h in new:
+            helpers.append(h)
+            giver_idx |= set(h["giver_steps"])
+            scan |= set(h["giver_steps"])
+            lineage.setdefault(h["from"], set()).add(h["body"])
+    help_until = {}  # (giver, body) -> last step that may list it
+    for h in helpers:
+        key = (h["from"], h["body"])
+        help_until[key] = max(help_until.get(key, -1), h["step"])
+    track_until = dict(help_until)
+    for a in arrivals:
+        for n in [a["from_body"]] + a["siblings"]:
+            track_until[(a["from"], n)] = max(track_until.get((a["from"], n), -1), a["step"])
     start = min([first] + sorted(giver_idx) + sorted(foreign_sketch))
     added = []
     if primary and place_matrix:
@@ -413,9 +506,11 @@ def part_timeline(doc, rec):
             r.pop("state_step", None)
             if isinstance(s.get("bodies_after"), list):
                 r["bodies_after"] = [
+                    b for b in s["bodies_after"] if b.get("component") == comp and b.get("name") not in strip
+                ] + [
                     dict(b, component=comp)
                     for b in s["bodies_after"]
-                    if b.get("component") == g and b.get("name") in lineage.get(g, ())
+                    if track_until.get((b.get("component"), b.get("name")), -1) >= i
                 ]
                 r["state"] = _state_of(r["bodies_after"])
             r["split_note"] = f"step of {g} that made a body {comp} receives later"
@@ -502,6 +597,10 @@ def part_timeline(doc, rec):
         if isinstance(s.get("bodies_after"), list):
             r["bodies_after"] = [
                 b for b in s["bodies_after"] if b.get("component") == comp and b.get("name") not in strip
+            ] + [
+                dict(b, component=comp)
+                for b in s["bodies_after"]
+                if track_until.get((b.get("component"), b.get("name")), -1) >= i
             ]
             r["state"] = _state_of(r["bodies_after"])
         if isinstance(s.get("state_step"), dict):
@@ -509,6 +608,27 @@ def part_timeline(doc, rec):
         if own:
             _foreign_components(s.get("x"), comp, foreign)
         steps.append(r)
+        left = [
+            b for b in s.get("bodies_after") or []
+            if help_until.get((b.get("component"), b.get("name"))) == i
+        ]
+        if left:
+            after = [b for b in r.get("bodies_after") or [] if b not in [dict(x, component=comp) for x in left]]
+            steps.append(
+                {
+                    "index": i + 0.5,
+                    "name": "helper bodies out",
+                    "entity": "RemoveFeature",
+                    "suppressed": False,
+                    "parent_component": comp,
+                    "x": {"props": {"type": "RemoveFeature"}, "inputs": {}},
+                    "bodies_after": after,
+                    "state": _state_of(after),
+                    "split_note": "bodies of {} used by the step before, not part of {}".format(
+                        ", ".join(sorted({b.get("component") for b in left})), comp
+                    ),
+                }
+            )
     last_bodies = []
     for r in steps:
         if isinstance(r.get("bodies_after"), list):
@@ -536,6 +656,7 @@ def part_timeline(doc, rec):
         "steps_dropped": sorted(drop),
         "arrivals": arrivals,
         "foreign_sketches": sorted(foreign_sketch),
+        "helper_bodies": helpers,
         "bodies_handed_off": handed,
         "bodies_end": len(last_bodies),
         "volume_end_mm3": _state_of(last_bodies)["volume_mm3"],
